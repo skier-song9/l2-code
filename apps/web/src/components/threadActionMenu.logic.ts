@@ -7,6 +7,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 export type ThreadActionMenuId =
   | "find"
   | "popout"
+  | "split"
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
@@ -155,6 +156,8 @@ export type SidebarThreadMenuState = Omit<
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
+  /** Whether the thread shows in a pane beside the main chat; undefined offers no pane item. */
+  readonly isSplit?: boolean;
 };
 
 /**
@@ -167,6 +170,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "organize",
     "hand-off",
     "popout",
+    "split",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -489,6 +493,16 @@ export function buildSidebarThreadMenuItems(
       ),
     ],
     [
+      ...(state.isSplit === undefined
+        ? []
+        : [
+            {
+              id: "split" as const,
+              label: state.isSplit
+                ? resolve(msg("Take off the board"))
+                : resolve(msg("Add to the board")),
+            },
+          ]),
       ...(state.canPopout
         ? [
             {

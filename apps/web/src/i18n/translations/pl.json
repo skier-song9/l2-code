@@ -25135,5 +25135,12 @@
   "da27640ca61c3a16": "No provider reports usage limits yet. Open Usage to connect one.",
   "b1ce6149856a7fd3": "Waiting on you",
   "2815f5d97b48c784": ["Show threads waiting on you (", ["count"], ")"],
-  "6bc5f7976ce23624": "Hide this column"
+  "6bc5f7976ce23624": "Hide this column",
+  "59d15a32c1ffee52": ["The board holds up to ", ["count"], " sessions"],
+  "39311807d050e32e": "Take a session off the board to add another.",
+  "f545c13e465330f5": "Take off the board",
+  "ae2da03ab2f5b23b": "Add to the board",
+  "1e86bf0774c9f22f": "Resize session",
+  "6c2d7560f06ab8b3": "Full screen",
+  "8bd7c4a230951341": "Board"
 }

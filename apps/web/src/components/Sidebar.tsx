@@ -207,6 +207,7 @@ import {
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
+import { isOnBoard, placeOnBoard, removeFromBoard } from "../board/boardStore";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
@@ -3197,6 +3198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        const wasSplit = isOnBoard(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems({
@@ -3228,6 +3230,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               // With Labs off, an open window still offers its way back.
               canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
               isPoppedOut: wasPoppedOut,
+              isSplit: wasSplit,
               ...(threadKey === routeThreadKey
                 ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                 : {}),
@@ -3273,6 +3276,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else popOutThread(threadRef);
+            return;
+          case "split":
+            if (wasSplit) removeFromBoard(threadRef);
+            else if (placeOnBoard(threadRef, null, "right")) void navigateToThread(threadRef);
             return;
           case "settle":
             attemptSettle(threadRef);

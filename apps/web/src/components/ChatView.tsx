@@ -3951,8 +3951,10 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-      showTerminalControl={!inlineRightPanelOwnsTitleBar}
+      // Only the way to close a panel already open; panels open from shortcuts.
+      showThreadPanelControl={threadPanelOpen && !inlineRightPanelOwnsTitleBar}
+      showTerminalControl={terminalUiState.terminalOpen && !inlineRightPanelOwnsTitleBar}
+      showRightPanelControl={rightPanelOpen}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

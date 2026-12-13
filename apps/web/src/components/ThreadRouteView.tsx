@@ -80,9 +80,12 @@ export function useThreadLoadFailure(
 export function ThreadRouteView({
   target,
   background = false,
+  chrome = null,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
+  /** Drawn over the thread, such as the way back to the board. */
+  chrome?: React.ReactNode;
 }) {
   const navigate = useNavigate();
   // Matches still name the thread being left while a navigation away from it loads.
@@ -274,6 +277,7 @@ export function ThreadRouteView({
         <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
+      {chrome}
     </SidebarInset>
   );
 }

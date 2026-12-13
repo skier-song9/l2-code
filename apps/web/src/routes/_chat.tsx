@@ -8,17 +8,43 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useEffect } from "react";
+import { hasBoardPane } from "../board/board.logic";
+import { setBoardFullView, useBoardFullView, useBoardLayout } from "../board/boardStore";
+import { BoardFullViewChrome, WorkspaceBoard } from "../components/board/WorkspaceBoard";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
+  const boardLayout = useBoardLayout();
+  const fullView = useBoardFullView();
+  const shownRef = shownTarget?.kind === "server" ? shownTarget.threadRef : null;
+  const shownKey = shownRef === null ? null : scopedThreadKey(shownRef);
+  // A board session shown alone stays alone only while the route is on it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the module-level full-view choice once the router leaves that thread
+  useEffect(() => {
+    if (shownKey === null || shownKey !== fullView) setBoardFullView(null);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs on route changes only, so choosing full view before navigating survives
+  }, [shownKey]);
+  const showBoard =
+    boardLayout.length > 0 &&
+    (shownRef !== null
+      ? hasBoardPane(boardLayout, shownRef) && fullView !== shownKey
+      : shownTarget === null && !modalOpen);
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {shownTarget ? (
-        <ThreadRouteView target={shownTarget} background={modalOpen} />
+      {showBoard ? (
+        <WorkspaceBoard focusRef={shownRef} background={modalOpen} />
+      ) : shownTarget ? (
+        <ThreadRouteView
+          target={shownTarget}
+          background={modalOpen}
+          chrome={modalOpen ? null : <BoardFullViewChrome shownRef={shownRef} />}
+        />
       ) : modalOpen ? (
         <SidebarInset className="h-dvh" />
       ) : (
