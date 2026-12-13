@@ -99,7 +99,6 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
       {showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}
@@ -127,6 +126,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
+      {showThreadPanelControl ? threadPanelControl : null}
       {showRightPanelControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}
@@ -207,7 +207,7 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
   );
 });
 
-/** The thread panel toggle on a header whose right side the inline right panel covers. */
+/** The terminal and thread panel toggles on a header whose right side the inline right panel covers. */
 export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   return (
@@ -218,7 +218,7 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
       )}
       data-workspace-titlebar-controls
     >
-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
+      <PanelLayoutControls {...props} showRightPanelControl={false} />
     </div>
   );
 }

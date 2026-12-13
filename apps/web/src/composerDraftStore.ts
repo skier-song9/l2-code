@@ -680,6 +680,8 @@ interface ComposerDraftStoreState {
     projectRef: ScopedProjectRef,
     threadRef: ComposerThreadTarget,
   ) => void;
+  /** Sets the thread group an unsent draft joins when sent; null leaves every group. */
+  setDraftThreadGroup: (draftId: DraftId, group: ThreadGroup | null) => void;
   markDraftThreadPromoting: (threadRef: ComposerThreadTarget, promotedTo?: ScopedThreadRef) => void;
   finalizePromotedDraftThread: (threadRef: ComposerThreadTarget) => void;
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
@@ -3304,6 +3306,35 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               return state;
             }
             return removeDraftThreadReferences(state, threadKey);
+          });
+        },
+        setDraftThreadGroup: (draftId, group) => {
+          set((state) => {
+            const existing = state.draftThreadsByThreadKey[draftId];
+            if (!existing || existing.promotedTo != null) return state;
+            if (existing.group?.id === group?.id && existing.group?.name === group?.name) {
+              return state;
+            }
+            const { group: _previous, ...rest } = existing;
+            // A project keeps one draft per group, so the draft moves to the new group's slot
+            // unless another draft already holds it.
+            const slot = draftMappingKey(
+              logicalProjectDraftKey(existing.logicalProjectKey),
+              group?.id,
+            );
+            const mapping = Object.fromEntries(
+              Object.entries(state.logicalProjectDraftThreadKeyByLogicalProjectKey).filter(
+                ([, id]) => id !== draftId,
+              ),
+            );
+            if (mapping[slot] === undefined) mapping[slot] = draftId;
+            return {
+              draftThreadsByThreadKey: {
+                ...state.draftThreadsByThreadKey,
+                [draftId]: group ? { ...rest, group } : rest,
+              },
+              logicalProjectDraftThreadKeyByLogicalProjectKey: mapping,
+            };
           });
         },
         markDraftThreadPromoting: (threadRef, promotedTo) => {

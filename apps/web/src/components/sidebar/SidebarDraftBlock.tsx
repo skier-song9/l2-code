@@ -11,6 +11,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -37,6 +38,11 @@ import {
   sidebarCardHeightRem,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  endDraftRailDrag,
+  markRailDropTarget,
+  startDraftRailDrag,
+} from "../../logicalProjects/railDrop";
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
 
 /**
@@ -204,6 +210,19 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     event.preventDefault();
     onContextMenu(draftId, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
+  // Dropped on a project rail row, the draft joins that project when sent.
+  const handleDragStart = (event: ReactDragEvent) => {
+    const session = useComposerDraftStore.getState().draftThreadsByThreadKey[draftId];
+    if (!session) return event.preventDefault();
+    event.dataTransfer.effectAllowed = "move";
+    // Not text/plain: a drop on the composer or another text field would paste the title.
+    event.dataTransfer.setData("application/x-t3code-draft", draftId);
+    startDraftRailDrag({ draftId, item: session });
+  };
+  const handleDragEnd = (event: ReactDragEvent) => {
+    endDraftRailDrag();
+    markRailDropTarget(event.currentTarget.ownerDocument, null);
+  };
   const handleDiscard = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -227,6 +246,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onClick={handleActivate}
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
+        draggable
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
       >
         <div
           className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
@@ -303,6 +325,7 @@ export function useSidebarDrafts(
   scopedProjectKeys: ReadonlySet<string> | null,
   routeDraftId: string | null,
   terminalLabels: ReadonlyMap<string, string>,
+  belongs: ((session: DraftSessionState) => boolean) | null = null,
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const [frozenRoute, setFrozenRoute] = useState<{
     routeDraftId: string | null;
@@ -324,6 +347,7 @@ export function useSidebarDrafts(
         ) {
           continue;
         }
+        if (belongs !== null && !belongs(session)) continue;
         // Composer edits stay frozen while open; terminals come and go live.
         const isListed =
           draftTerminalLabel(session, terminalLabels) !== null ||

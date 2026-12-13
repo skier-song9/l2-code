@@ -3,7 +3,7 @@ import {
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@t3tools/client-runtime/navigation-entries";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ChartNoAxesColumnIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -15,17 +15,19 @@ import { useSearchableSetting } from "./settingsSearch";
 const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
-  usage: ChartNoAxesColumnIcon,
 } as const;
+
+// Usage left lives in the waiting-on-you column, so the sidebar footer has no Usage link to hide.
+const SIDEBAR_NAVIGATION_ENTRIES = OPTIONAL_NAVIGATION_ENTRIES.filter(
+  (entry): entry is keyof typeof NAVIGATION_ENTRY_ICONS => entry !== "usage",
+);
 
 export function SidebarNavigationSettings() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
   const [hidden, setHidden] = useHiddenNavigationEntries();
-  const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
-    (entry) => !hidden.includes(entry),
-  ).length;
+  const visibleCount = SIDEBAR_NAVIGATION_ENTRIES.filter((entry) => !hidden.includes(entry)).length;
   return (
     <SettingsRow
       {...setting("navigation-entries")}
@@ -37,7 +39,7 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        hidden.some((entry) => entry !== "usage") ? (
           <SettingResetButton
             ariaLabel={gt`Show all navigation entries`}
             onClick={() => setHidden([])}
@@ -52,17 +54,17 @@ export function SidebarNavigationSettings() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-44"
-                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: OPTIONAL_NAVIGATION_ENTRIES.length }} on`}
+                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: SIDEBAR_NAVIGATION_ENTRIES.length }} on`}
               />
             }
           >
             <T>
-              <Var>{visibleCount}</Var> of <Var>{OPTIONAL_NAVIGATION_ENTRIES.length}</Var> on
+              <Var>{visibleCount}</Var> of <Var>{SIDEBAR_NAVIGATION_ENTRIES.length}</Var> on
             </T>
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
           <MenuPopup align="end">
-            {OPTIONAL_NAVIGATION_ENTRIES.map((entry) => {
+            {SIDEBAR_NAVIGATION_ENTRIES.map((entry) => {
               const Icon = NAVIGATION_ENTRY_ICONS[entry];
               const label = m(NAVIGATION_ENTRY_LABELS[entry]);
               return (

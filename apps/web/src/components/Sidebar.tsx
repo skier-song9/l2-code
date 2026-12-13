@@ -1,4 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  useLogicalProjectActions,
+  useLogicalProjectFolderRefs,
+  useLogicalProjectMembership,
+  useLogicalProjectThreadFilter,
+  useLogicalProjects,
+} from "../logicalProjects/useLogicalProjects";
+import { markRailDropTarget, planRailDrop, railDropTargetAt } from "../logicalProjects/railDrop";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -505,6 +513,7 @@ function useSidebarThreads(input: {
     inboxReturns.getSnapshot,
   );
   const nowMinute = useNowMinute();
+  const logicalFolderRefs = useLogicalProjectFolderRefs();
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
@@ -557,6 +566,12 @@ function useSidebarThreads(input: {
     scopes: resolveOlderSettledScopes({
       environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
+      projectRefs:
+        logicalFolderRefs === null || scopedProjectKeys === null
+          ? logicalFolderRefs
+          : logicalFolderRefs.filter((ref) =>
+              scopedProjectKeys.has(`${ref.environmentId}:${ref.projectId}`),
+            ),
     }),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
@@ -1124,6 +1139,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
+  const moveLogicalThread = useStableCallback(useLogicalProjectActions().moveThread);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
   const dragScrollRef = useRef<{
     readonly viewport: Element;
@@ -1170,7 +1186,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
+  const threads = useLogicalProjectThreadFilter(useQuietThreadShells(isSearchingThreads));
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1534,6 +1550,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
+    useLogicalProjectMembership(),
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -1907,6 +1924,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragScrollRef.current = null;
     endThreadContextDrag();
     showFolderMoveTarget(null);
+    showRailDropTarget(null);
     if (started) {
       listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
       setDragState(null);
@@ -1945,6 +1963,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return ref ? [ref] : [];
     });
   };
+  // The dragged threads a release over a project rail row would move, with the row's id.
+  const resolveRailDrop = (point: { x: number; y: number }) => {
+    const doc = threadListRef.current?.ownerDocument ?? document;
+    const target = railDropTargetAt(doc, point.x, point.y);
+    if (target === null) return null;
+    const moves = contextDragThreads().flatMap((ref) => {
+      const thread = readThreadShell(ref);
+      const { projects, primaryEnvironmentId: primaryId } = railDropContextRef.current;
+      const plan = thread && planRailDrop(thread, target, projects, primaryId);
+      return thread && plan ? [{ thread, targetId: plan.targetId }] : [];
+    });
+    return moves.length > 0 ? { target, moves } : null;
+  };
+  const showRailDropTarget = (target: string | null) =>
+    markRailDropTarget(threadListRef.current?.ownerDocument ?? document, target);
   // The folder a lone thread would move to, opened in the menu's "Move to project" dialog.
   const resolveFolderMove = (point: { x: number; y: number }) => {
     const key = contextDragKeyRef.current;
@@ -1998,6 +2031,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const folderMove = contextDrag ? null : resolveFolderMove(point);
     showFolderMoveTarget(folderMove?.row ?? null);
+    showRailDropTarget(contextDrag ? (resolveRailDrop(point)?.target ?? null) : null);
     if (!contextDrag) {
       const scroll = dragScrollRef.current;
       if (scroll?.outside) {
@@ -2038,6 +2072,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
+    const railDrop = resolveRailDrop(point);
+    if (railDrop) {
+      for (const { thread, targetId } of railDrop.moves) moveLogicalThread(thread, targetId);
+      return true;
+    }
     dropThreadContext(point, contextDragThreads());
     return true;
   };
@@ -2052,6 +2091,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
   const sectionByThreadKeyRef = useRef(sectionByThreadKey);
+  const logicalProjects = useLogicalProjects();
+  const railDropContextRef = useRef({ projects: logicalProjects, primaryEnvironmentId });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
     projectGroupsRef.current = projectGroups;
@@ -2060,6 +2101,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreadKeysRef.current = settledThreadKeys;
     snoozedThreadKeysRef.current = snoozedThreadKeys;
     sectionByThreadKeyRef.current = sectionByThreadKey;
+    railDropContextRef.current = { projects: logicalProjects, primaryEnvironmentId };
   });
   const startActionSweep = useStableCallback(
     (threadRef: ScopedThreadRef, action: SidebarSweepAction, event: PointerEvent) => {

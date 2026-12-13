@@ -17,6 +17,8 @@ import {
   useDelegatedUnderParent,
 } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { primaryServerSettingsAtom } from "../state/server";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
@@ -73,7 +75,13 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
 export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
-  return listedThreadGroups(filterVisibleThreadListThreads(readThreadShells())).filter((group) =>
+  const listed = listedThreadGroups(filterVisibleThreadListThreads(readThreadShells()));
+  // Logical projects are groups too, and an empty one has no thread to list it.
+  const projects = appAtomRegistry
+    .get(primaryServerSettingsAtom)
+    .logicalProjects.filter((project) => !listed.some((group) => group.id === project.id))
+    .map((project) => ({ id: project.id, name: project.name }));
+  return [...projects, ...listed].filter((group) =>
     threads.some((thread) => thread.group?.id !== group.id),
   );
 }
