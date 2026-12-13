@@ -55,6 +55,9 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 
 const PANE_DRAG_DISTANCE = 4;
+/** Below these a chat is unreadable, so the board scrolls instead of squeezing a pane. */
+const MIN_COLUMN_WIDTH = 280;
+const MIN_PANE_HEIGHT = 180;
 
 function useOpenThread() {
   const navigate = useNavigate();
@@ -107,7 +110,8 @@ export function WorkspaceBoard(props: {
     // The sizes stay local while dragging and are stored once, on release.
     const move = (moveEvent: PointerEvent) => {
       const at = vertical ? moveEvent.clientX : moveEvent.clientY;
-      share = (first + at - start) / total;
+      const min = Math.min(0.5, (vertical ? MIN_COLUMN_WIDTH : MIN_PANE_HEIGHT) / total);
+      share = Math.min(1 - min, Math.max(min, (first + at - start) / total));
       setResize({ ...target, share });
     };
     const end = () => {
@@ -127,7 +131,7 @@ export function WorkspaceBoard(props: {
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={props.background}
     >
-      <div data-workspace-board className="flex min-h-0 flex-1 gap-1 p-1">
+      <div data-workspace-board className="flex min-h-0 flex-1 gap-1 overflow-auto p-1">
         {shown.map((column, columnIndex) => (
           <BoardColumnView
             // Keyed by its first pane, so a pane stacked below keeps this column's chats mounted.
@@ -161,7 +165,10 @@ function BoardColumnView(props: {
   const { column, columnIndex } = props;
   return (
     <>
-      <div className="flex min-h-0 min-w-0 flex-col gap-1" style={{ flex: `${column.size} 1 0px` }}>
+      <div
+        className="flex min-h-0 flex-col gap-1"
+        style={{ flex: `${column.size} 1 0px`, minWidth: MIN_COLUMN_WIDTH }}
+      >
         {column.panes.map((pane, paneIndex) => {
           const key = scopedThreadKey(pane.ref);
           return (
@@ -276,7 +283,7 @@ function BoardPaneView(props: {
       data-focused={focused || undefined}
       aria-label={title}
       className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-background data-focused:border-primary/60"
-      style={{ flex: `${props.size} 1 0px` }}
+      style={{ flex: `${props.size} 1 0px`, minHeight: MIN_PANE_HEIGHT }}
       onPointerDownCapture={() => {
         if (!focused) openThread(threadRef);
       }}
