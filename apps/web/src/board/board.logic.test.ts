@@ -5,6 +5,7 @@ import {
   type BoardLayout,
   boardRefs,
   MAX_BOARD_PANES,
+  normalizeBoard,
   placeBoardPane,
   resizeBoardPair,
   swapBoardPane,
@@ -50,6 +51,21 @@ describe("board layout", () => {
       "c",
       "b",
     ]);
+  });
+
+  it("fills the space again after a column leaves", () => {
+    const layout = normalizeBoard([
+      { size: 0.25, panes: [{ ref: ref("a"), size: 1 }] },
+      {
+        size: 0.25,
+        panes: [
+          { ref: ref("b"), size: 0.2 },
+          { ref: ref("c"), size: 0.3 },
+        ],
+      },
+    ]);
+    expect(layout.map((c) => c.size)).toEqual([0.5, 0.5]);
+    expect(layout[1]!.panes.map((p) => p.size)).toEqual([0.4, 0.6]);
   });
 
   it("clamps a resize so neither neighbour vanishes", () => {

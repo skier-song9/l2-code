@@ -16,6 +16,7 @@ import {
   type BoardZone,
   hasBoardPane,
   MAX_BOARD_PANES,
+  normalizeBoard,
   placeBoardPane,
   removeBoardPane,
   swapBoardPane,
@@ -30,7 +31,7 @@ export function useBoardLayout(): BoardLayout {
 
 export const readBoardLayout = () => readLocalStorageValue(STORAGE_KEY, EMPTY, BoardLayout);
 export const writeBoardLayout = (layout: BoardLayout) =>
-  writeLocalStorageValue(STORAGE_KEY, layout, EMPTY, BoardLayout);
+  writeLocalStorageValue(STORAGE_KEY, normalizeBoard(layout), EMPTY, BoardLayout);
 
 export const isOnBoard = (ref: ScopedThreadRef) => hasBoardPane(readBoardLayout(), ref);
 

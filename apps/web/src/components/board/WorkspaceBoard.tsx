@@ -18,6 +18,7 @@ import {
   type BoardZone,
   boardRefs,
   hasBoardPane,
+  normalizeBoard,
   resizeBoardPair,
   sameRef,
 } from "../../board/board.logic";
@@ -84,7 +85,9 @@ export function WorkspaceBoard(props: {
     index: number;
     share: number;
   } | null>(null);
-  const shown = resize === null ? layout : resizeBoardPair(layout, resize, resize.share);
+  const shown = normalizeBoard(
+    resize === null ? layout : resizeBoardPair(layout, resize, resize.share),
+  );
 
   const startResize = (
     event: ReactPointerEvent<HTMLElement>,

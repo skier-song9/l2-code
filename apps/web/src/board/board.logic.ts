@@ -30,6 +30,18 @@ export const hasBoardPane = (layout: BoardLayout, ref: ScopedThreadRef) =>
 export const boardRefs = (layout: BoardLayout) =>
   layout.flatMap((column) => column.panes.map((pane) => pane.ref));
 
+/**
+ * Scales sizes so siblings sum to 1. Flex grows only by the sum of its weights when that is
+ * below 1, so a layout that lost a column would otherwise leave empty space.
+ */
+export function normalizeBoard(layout: BoardLayout): BoardLayout {
+  const scale = <T extends { readonly size: number }>(items: ReadonlyArray<T>) => {
+    const total = items.reduce((sum, item) => sum + item.size, 0);
+    return total > 0 ? items.map((item) => ({ ...item, size: item.size / total })) : items;
+  };
+  return scale(layout).map((column) => ({ ...column, panes: scale(column.panes) }));
+}
+
 export function removeBoardPane(layout: BoardLayout, ref: ScopedThreadRef): BoardLayout {
   return layout
     .map((column) => ({ ...column, panes: column.panes.filter((p) => !sameRef(p.ref, ref)) }))
