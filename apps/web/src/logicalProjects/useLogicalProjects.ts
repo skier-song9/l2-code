@@ -22,6 +22,7 @@ import {
   groupOfLogicalProject,
   mergeLogicalProjects,
   removeLogicalProject,
+  sortLogicalProjectsByTag,
   splitLogicalProject,
   updateLogicalProject,
 } from "./logicalProjects.logic";
@@ -30,8 +31,10 @@ export { UNASSIGNED_SELECTION } from "./selection";
 
 const EMPTY: readonly LogicalProject[] = [];
 
+/** Logical projects in display order: company, personal, school, then untagged. */
 export function useLogicalProjects(): readonly LogicalProject[] {
-  return usePrimarySettings((settings) => settings.logicalProjects) ?? EMPTY;
+  const stored = usePrimarySettings((settings) => settings.logicalProjects) ?? EMPTY;
+  return sortLogicalProjectsByTag(stored);
 }
 
 /** Null shows everything; UNASSIGNED_SELECTION shows sub-projects outside every project. */

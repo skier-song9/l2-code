@@ -19,6 +19,7 @@ import {
   assignFolder,
   createLogicalProject,
   mergeLogicalProjects,
+  sortLogicalProjectsByTag,
   splitLogicalProject,
 } from "./logicalProjects.logic";
 import { planRailDrop } from "./railDrop";
@@ -163,5 +164,35 @@ describe("attention", () => {
     expect(planRailDrop(thread("owned", "b"), UNASSIGNED_BUCKET, list, "local")).toBeUndefined();
     expect(planRailDrop(thread("loose", null, "remote"), "b", list, "local")).toBeUndefined();
     expect(planRailDrop(thread("loose", null), "gone", list, "local")).toBeUndefined();
+  });
+});
+
+describe("sortLogicalProjectsByTag", () => {
+  const make = (id: string, tag: LogicalProject["tag"]): LogicalProject => ({
+    id,
+    name: id,
+    tag,
+    notes: "",
+    projectIds: [],
+    createdAt: "2026-12-14T00:00:00.000Z",
+  });
+
+  it("orders company, personal, school, then untagged, keeping creation order inside each", () => {
+    const sorted = sortLogicalProjectsByTag([
+      make("pilgi", "personal"),
+      make("rhema", "company"),
+      make("dl", "school"),
+      make("loose", null),
+      make("flow", "company"),
+      make("gov", "company"),
+    ]);
+    expect(sorted.map((project) => project.id)).toEqual([
+      "rhema",
+      "flow",
+      "gov",
+      "pilgi",
+      "dl",
+      "loose",
+    ]);
   });
 });

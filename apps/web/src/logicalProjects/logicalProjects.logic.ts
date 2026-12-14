@@ -9,6 +9,17 @@ export interface NewLogicalProject {
   readonly now: string;
 }
 
+const TAG_RANK: Record<LogicalProjectTag, number> = { company: 0, personal: 1, school: 2 };
+
+/** Display order: company, personal, school, then untagged; creation order inside each. */
+export function sortLogicalProjectsByTag(list: List): List {
+  const rank = (project: LogicalProject) => (project.tag === null ? 3 : TAG_RANK[project.tag]);
+  return list
+    .map((project, index) => ({ project, index }))
+    .toSorted((left, right) => rank(left.project) - rank(right.project) || left.index - right.index)
+    .map(({ project }) => project);
+}
+
 export const groupOfLogicalProject = (
   project: Pick<LogicalProject, "id" | "name">,
 ): ThreadGroup => ({
