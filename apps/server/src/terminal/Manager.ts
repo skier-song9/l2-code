@@ -93,6 +93,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
+import * as CliSessions from "../cliSession/CliSessions.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 
 export {
@@ -2040,6 +2041,7 @@ interface TerminalManagerOptions {
     readonly threadId: string;
     readonly terminalId: string;
   }) => Effect.Effect<void>;
+  resolveCliLaunch?: CliSessions.CliSessions["Service"]["launch"];
   resolveProviderInstanceEnvironment?: (
     providerInstanceId: string,
     env: Record<string, string> | undefined,
@@ -2132,6 +2134,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
+  const cliSessions = yield* CliSessions.CliSessions;
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
   )((rawProviderInstanceId: string, env: Record<string, string> | undefined) =>
@@ -2155,6 +2158,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     managedBinaryToolsDir: path.join(baseDir, "tools"),
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
+    resolveCliLaunch: cliSessions.launch,
     resolveProviderInstanceEnvironment,
   });
 });
@@ -3491,15 +3495,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
+            const cliLaunch = options.resolveCliLaunch
+              ? Option.getOrUndefined(yield* options.resolveCliLaunch(session))
+              : undefined;
+            // Settling ends the CLI, whatever it runs; opening the session again resumes it.
+            if (cliLaunch) session.stopOnSettle = true;
+            const shellCandidates =
+              cliLaunch?.candidates ??
+              (yield* resolveShellCandidates(
+                shellResolver,
+                platform,
+                baseEnv,
+                session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+              ).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                withShellPreparationTimeout,
+              ));
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
@@ -3508,6 +3519,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               yield* HostProcess.HomeDirectory,
               session.threadId,
             );
+            for (const name of cliLaunch?.unsetEnv ?? []) delete terminalEnv[name];
+            Object.assign(terminalEnv, cliLaunch?.env);
             // Append managed install directories so agent commands resolve without shadowing user/system tools.
             if (
               options.managedBinaryCacheDir !== undefined &&

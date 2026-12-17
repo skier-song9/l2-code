@@ -5,7 +5,7 @@ import { UNASSIGNED_BUCKET } from "./attention.logic";
 /** Set on each project rail row a thread can be dropped on: its project id, or the unassigned id. */
 export const RAIL_DROP_ATTRIBUTE = "data-logical-project-drop";
 /** Set on the rail row under a dragged thread while the drop there would move it. */
-export const RAIL_DROP_OVER_ATTRIBUTE = "data-drop-over";
+const RAIL_DROP_OVER_ATTRIBUTE = "data-drop-over";
 
 export interface DroppedThread {
   readonly environmentId: string;

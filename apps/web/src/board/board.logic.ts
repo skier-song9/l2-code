@@ -10,6 +10,18 @@ export type BoardColumn = typeof BoardColumn.Type;
 export const BoardLayout = Schema.Array(BoardColumn);
 export type BoardLayout = typeof BoardLayout.Type;
 
+export const Board = Schema.Struct({
+  id: Schema.String,
+  /** Names the board until the user does: "Board 2". */
+  number: Schema.Number,
+  name: Schema.NullOr(Schema.String),
+  layout: BoardLayout,
+});
+export type Board = typeof Board.Type;
+/** There is always at least one board. */
+export const Boards = Schema.Struct({ activeId: Schema.String, boards: Schema.Array(Board) });
+export type Boards = typeof Boards.Type;
+
 /** Each pane is a live chat, so the count stays small. */
 export const MAX_BOARD_PANES = 6;
 /** A share below this would leave a pane too small to read. */
@@ -21,7 +33,7 @@ export type BoardZone = BoardSide | "center";
 export const sameRef = (left: ScopedThreadRef, right: ScopedThreadRef) =>
   left.environmentId === right.environmentId && left.threadId === right.threadId;
 
-export const boardPaneCount = (layout: BoardLayout) =>
+const boardPaneCount = (layout: BoardLayout) =>
   layout.reduce((count, column) => count + column.panes.length, 0);
 
 export const hasBoardPane = (layout: BoardLayout, ref: ScopedThreadRef) =>
@@ -149,4 +161,43 @@ export function resizeBoardPair(
   return layout.map((column, at) =>
     at === target.column ? { ...column, panes: split(column.panes) } : column,
   );
+}
+
+export const activeBoard = ({ activeId, boards }: Boards): Board =>
+  boards.find((board) => board.id === activeId) ?? boards[0]!;
+
+/** The board to show a session on: the active one if it is there, else any that has it. */
+export const boardShowing = (boards: Boards, ref: ScopedThreadRef): Board | undefined =>
+  [activeBoard(boards), ...boards.boards].find((board) => hasBoardPane(board.layout, ref));
+
+const mapBoard = (boards: Boards, id: string, change: (board: Board) => Board): Boards => ({
+  ...boards,
+  boards: boards.boards.map((board) => (board.id === id ? change(board) : board)),
+});
+
+export const withBoardLayout = (boards: Boards, layout: BoardLayout): Boards =>
+  mapBoard(boards, activeBoard(boards).id, (board) => ({ ...board, layout }));
+
+/** A blank name gives the board its number back. */
+export const withBoardName = (boards: Boards, id: string, name: string): Boards =>
+  mapBoard(boards, id, (board) => ({ ...board, name: name.trim() || null }));
+
+export const withNewBoard = ({ boards }: Boards, id: string): Boards => ({
+  activeId: id,
+  boards: [
+    ...boards,
+    { id, number: Math.max(...boards.map((board) => board.number)) + 1, name: null, layout: [] },
+  ],
+});
+
+/** Deleting the active board shows its neighbor. The last board stays. */
+export function withoutBoard(boards: Boards, id: string): Boards {
+  const index = boards.boards.findIndex((board) => board.id === id);
+  if (index === -1 || boards.boards.length === 1) return boards;
+  const rest = boards.boards.filter((board) => board.id !== id);
+  const activeId = activeBoard(boards).id;
+  return {
+    activeId: activeId === id ? rest[Math.min(index, rest.length - 1)]!.id : activeId,
+    boards: rest,
+  };
 }

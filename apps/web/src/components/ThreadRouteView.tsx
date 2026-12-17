@@ -1,3 +1,8 @@
+import { isElectron } from "../env";
+import { useCliSession } from "../state/cliSessions";
+import { CliSessionPane } from "./CliSessionPane";
+import { CliOutputsButton } from "./cliSession/CliSidePanel";
+import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -99,6 +104,7 @@ export function ThreadRouteView({
   );
   const serverThreadRef = target.kind === "server" ? target.threadRef : null;
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
+  const cliSession = useCliSession(serverThreadRef);
   // One view per thread: its own window has the chat, so this one offers the way back.
   const poppedOut = useThreadPopout(serverThreadRef) !== undefined;
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
@@ -257,6 +263,23 @@ export function ThreadRouteView({
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
     view = <PoppedOutThreadState threadRef={target.threadRef} />;
+  } else if (cliSession && serverThreadShell !== null) {
+    view = (
+      <>
+        <WorkspacePageHeader electron={isElectron}>
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{serverThreadShell.title}</h1>
+          <CliOutputsButton threadRef={target.threadRef} />
+        </WorkspacePageHeader>
+        <CliSessionPane
+          agent={cliSession.agent}
+          key={scopedThreadKey(target.threadRef)}
+          threadRef={target.threadRef}
+          autoFocus={!background}
+        />
+      </>
+    );
+  } else if (cliSession === undefined && nextHandoffKey === null) {
+    // Whether it is a chat arrives with the CLI sessions, a moment after the thread.
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
       <ChatView

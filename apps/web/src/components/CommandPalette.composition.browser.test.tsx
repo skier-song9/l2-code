@@ -79,6 +79,7 @@ vi.mock("../hooks/useScratchProject", () => ({
     scratchWorkspaceRootFor: () => null,
   }),
 }));
+vi.mock("../hooks/useNewCliSession", () => ({ useNewCliSession: () => async () => undefined }));
 vi.mock("../hooks/useHandleNewThread", () => ({
   useHandleNewThread: () => ({
     activeDraftThread: null,

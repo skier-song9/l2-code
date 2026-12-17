@@ -18,23 +18,11 @@ interface ThreadContextLike {
   projectId: ProjectId;
 }
 
-interface NewThreadHandler {
-  (
-    projectRef: ScopedProjectRef,
-    options?: {
-      branch?: string | null;
-      worktreePath?: string | null;
-      envMode?: DraftThreadEnvMode;
-      startFromOrigin?: boolean;
-    },
-  ): Promise<unknown>;
-}
-
 export interface ChatThreadActionContext {
   readonly activeDraftThread: ThreadContextLike | null;
   readonly activeThread: ThreadContextLike | undefined;
   readonly defaultProjectRef: ScopedProjectRef | null;
-  readonly handleNewThread: NewThreadHandler;
+  readonly handleNewThread: (projectRef: ScopedProjectRef) => Promise<unknown>;
 }
 
 export function resolveNewDraftStartFromOrigin(input: {

@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
+import { Outlet, createFileRoute, redirect, useMatch } from "@tanstack/react-router";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
@@ -10,14 +10,15 @@ import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect } from "react";
-import { hasBoardPane } from "../board/board.logic";
-import { setBoardFullView, useBoardFullView, useBoardLayout } from "../board/boardStore";
+import { activeBoard, boardShowing } from "../board/board.logic";
+import { setActiveBoard, setBoardFullView, useBoardFullView, useBoards } from "../board/boardStore";
 import { BoardFullViewChrome, WorkspaceBoard } from "../components/board/WorkspaceBoard";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
-  const boardLayout = useBoardLayout();
+  const boards = useBoards();
+  const onBoardRoute = useMatch({ from: "/_chat/board", shouldThrow: false }) !== undefined;
   const fullView = useBoardFullView();
   const shownRef = shownTarget?.kind === "server" ? shownTarget.threadRef : null;
   const shownKey = shownRef === null ? null : scopedThreadKey(shownRef);
@@ -27,18 +28,34 @@ function ChatRouteLayout() {
     if (shownKey === null || shownKey !== fullView) setBoardFullView(null);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs on route changes only, so choosing full view before navigating survives
   }, [shownKey]);
-  const showBoard =
-    boardLayout.length > 0 &&
-    (shownRef !== null
-      ? hasBoardPane(boardLayout, shownRef) && fullView !== shownKey
-      : shownTarget === null && !modalOpen);
+  const active = activeBoard(boards);
+  const showing = shownRef === null ? undefined : boardShowing(boards, shownRef);
+  const board =
+    shownRef !== null
+      ? fullView === shownKey
+        ? undefined
+        : showing
+      : shownTarget === null && !modalOpen && (onBoardRoute || active.layout.length > 0)
+        ? active
+        : undefined;
+  const showingId = showing?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link, an alert or Back can open a session of another board, and edits then belong to that board
+  useEffect(() => {
+    if (showingId !== undefined) setActiveBoard(showingId);
+  }, [showingId]);
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {showBoard ? (
-        <WorkspaceBoard focusRef={shownRef} background={modalOpen} />
+      {board ? (
+        <WorkspaceBoard
+          // Boards can share a session, whose terminal must not move between two layouts.
+          key={board.id}
+          layout={board.layout}
+          focusRef={shownRef}
+          background={modalOpen}
+        />
       ) : shownTarget ? (
         <ThreadRouteView
           target={shownTarget}

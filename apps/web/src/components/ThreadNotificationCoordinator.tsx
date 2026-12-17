@@ -1,3 +1,5 @@
+import { withCliSession } from "@t3tools/client-runtime/state/cli-session";
+import { cliSessionsAtom } from "../state/cliSessions";
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
 import {
@@ -303,6 +305,7 @@ export function startThreadNotifications(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const cliSessions = registry.get(cliSessionsAtom(environmentId));
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
       if (
@@ -316,15 +319,18 @@ export function startThreadNotifications(
       }
       const prior = previous.get(rawThread.id);
       const subagentRequest = subagentRequests.get(rawThread.id) ?? null;
+      const cliSession = cliSessions.get(rawThread.id);
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
+        prior.thread.cliSession === cliSession &&
         prior.subagentRequest === subagentRequest
       ) {
         next.set(rawThread.id, prior);
         continue;
       }
-      const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
+      const chatThread = presentThreadShell(environmentId, rawThread, subagentRequest);
+      const thread = cliSession ? withCliSession(chatThread, cliSession) : chatThread;
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
@@ -412,8 +418,10 @@ export function startThreadNotifications(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
     );
+    const unsubscribeCliSessions = registry.subscribe(cliSessionsAtom(environmentId), reobserve);
     entry.unsubscribe = () => {
       unsubscribeShell();
+      unsubscribeCliSessions();
       unsubscribeRequests();
       unsubscribeDelegated();
       entry.gate.clear();

@@ -146,18 +146,21 @@ const testState = vi.hoisted(() => {
   };
 });
 
+// Servers without terminal sessions, so a new thread opens a draft.
+const chatOnly = { capabilities: { cliSessions: false } };
 const testServerConfigs = () =>
   new Map([
     [
       "environment-primary",
       {
+        environment: chatOnly,
         settings: {
           ...testState.targetSettings,
           newWorktreesStartFromOrigin: !testState.targetSettings.newWorktreesStartFromOrigin,
         },
       },
     ],
-    ["environment-ssh", { settings: testState.targetSettings }],
+    ["environment-ssh", { environment: chatOnly, settings: testState.targetSettings }],
   ]);
 
 vi.mock("../rpc/atomRegistry", () => ({
@@ -234,6 +237,7 @@ vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   hasExplicitComposerModelSelection: () => testState.draftHasExplicitModelPick,
   resolveNewThreadModelSelectionOverride: () => ({ instanceId: "codex", model: "project-model" }),
 }));
+vi.mock("../commandPaletteBus", () => ({ openCommandPalette: () => {} }));
 vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
 vi.mock("../logicalProjects/selection", () => ({ readSelectedProjectGroupFor: () => undefined }));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({

@@ -37,10 +37,12 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useNewCliSession } from "../hooks/useNewCliSession";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { whenLocaleReady } from "../i18n/runtime";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
@@ -70,6 +72,7 @@ vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
+vi.mock("../hooks/useNewCliSession", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
@@ -135,10 +138,11 @@ describe("sidebar header new thread", () => {
       activeThread: null,
       defaultProjectRef: currentProjectRef,
       defaultProjectFallbackReady: true,
-      handleNewThread: startThread,
+      handleNewThread: vi.fn().mockResolvedValue(null),
       routeDraftId: null,
       routeThreadRef: null,
     });
+    vi.mocked(useNewCliSession).mockReturnValue(startThread);
     vi.mocked(openCommandPalette).mockClear();
     await using screen = await render(
       <SidebarProvider>
@@ -534,6 +538,7 @@ describe("sidebar render isolation", () => {
       disableGlobalCatchBoundary: true,
     });
     vi.mocked(useThreadRunningTerminalIds).mockClear();
+    await whenLocaleReady();
     await using screen = await render(
       <I18nProvider>
         <RouterProvider router={router} />
@@ -565,7 +570,7 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));
+    await userEvent.click(row(1).getByRole("button", { name: "Settle session", exact: true }));
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },

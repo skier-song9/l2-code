@@ -1,3 +1,4 @@
+import type { CliSession } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -191,6 +192,8 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
 }
 
 export interface EnvironmentThreadShell {
+  /** Set when the thread is the agent's own CLI in a terminal instead of a chat. */
+  readonly cliSession?: CliSession | undefined;
   readonly environmentId: EnvironmentId;
   /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;

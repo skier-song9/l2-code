@@ -30,7 +30,7 @@ function actions(
     environments: () => environments,
     primaryEnvironmentId: () => primary,
     registry: AtomRegistry.make(),
-    handleNewThread: async () => null,
+    startSession: async () => {},
   });
 }
 

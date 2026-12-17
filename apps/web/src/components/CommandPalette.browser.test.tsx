@@ -16,6 +16,7 @@ const entities = vi.hoisted(() => ({
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
   handleNewThread: vi.fn(async () => undefined),
+  startSession: vi.fn(async () => undefined),
 }));
 vi.mock("../state/server", async (original) => {
   const actual = await original<typeof import("../state/server")>();
@@ -31,6 +32,7 @@ vi.mock("../state/server", async (original) => {
   );
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(jumpBindings) };
 });
+vi.mock("../hooks/useNewCliSession", () => ({ useNewCliSession: () => entities.startSession }));
 vi.mock("../hooks/useHandleNewThread", async (original) => {
   const actual = await original<typeof import("../hooks/useHandleNewThread")>();
   return {
@@ -57,6 +59,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
   entities.handleNewThread.mockClear();
+  entities.startSession.mockClear();
 }
 
 function makeProject(title: string): Project {
@@ -158,7 +161,7 @@ describe("CommandPalette open intents", () => {
     await userEvent.keyboard("{Control>}1{/Control}");
 
     await vi.waitFor(() =>
-      expect(entities.handleNewThread).toHaveBeenCalledWith({
+      expect(entities.startSession).toHaveBeenCalledWith({
         environmentId: EnvironmentId.make("local"),
         projectId: ProjectId.make("lima"),
       }),

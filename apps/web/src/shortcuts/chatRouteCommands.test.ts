@@ -3,7 +3,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import * as commandPalette from "../commandPaletteBus";
-import * as newThread from "../hooks/useHandleNewThread";
+import * as newSession from "../hooks/useNewCliSession";
 import * as settings from "../hooks/useSettings";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
@@ -84,10 +84,10 @@ describe("new thread commands", () => {
       .spyOn(entities, "readProjects")
       .mockReturnValue([project("active"), project("idle")]);
     using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
-    const handleNewThread = vi.fn(async () => {});
+    const startSession = vi.fn(async () => {});
     using _handler = vi
-      .spyOn(newThread, "createNewThreadHandler")
-      .mockReturnValue(handleNewThread as never);
+      .spyOn(newSession, "createNewCliSessionHandler")
+      .mockReturnValue(startSession as never);
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
     const router = { state: { matches: [] } } as unknown as AnyRouter;
     using stack = new DisposableStack();
@@ -108,6 +108,6 @@ describe("new thread commands", () => {
     } as unknown as KeyboardEvent);
 
     expect(openPicker).not.toHaveBeenCalled();
-    expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
+    expect(startSession).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
   });
 });
