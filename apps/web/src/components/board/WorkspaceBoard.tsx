@@ -1,3 +1,5 @@
+import { CliSessionOrChat } from "../CliSessionPane";
+import { CliOutputsButton } from "../cliSession/CliSidePanel";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -13,6 +15,7 @@ import {
 } from "react";
 
 import {
+  activeBoard,
   type BoardLayout,
   type BoardSide,
   type BoardZone,
@@ -28,7 +31,7 @@ import {
   removeFromBoard,
   setBoardFullView,
   splitWithOnBoard,
-  useBoardLayout,
+  useBoards,
   writeBoardLayout,
 } from "../../board/boardStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -63,7 +66,7 @@ function useOpenThread() {
   const navigate = useNavigate();
   return (ref: ScopedThreadRef | null) =>
     ref === null
-      ? void navigate({ to: "/" })
+      ? void navigate({ to: "/board" })
       : void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
 }
 
@@ -78,10 +81,13 @@ const toRef = (ref: ThreadContextDropRef): ScopedThreadRef => ({
  * and a session dragged from the list lands the same way.
  */
 export function WorkspaceBoard(props: {
+  readonly layout: BoardLayout;
   readonly focusRef: ScopedThreadRef | null;
   readonly background?: boolean;
 }) {
-  const layout = useBoardLayout();
+  const { layout } = props;
+  const gt = useGT();
+  const openThread = useOpenThread();
   const dragging = useThreadContextDragGhost() !== null;
   const [resize, setResize] = useState<{
     column?: number;
@@ -144,6 +150,26 @@ export function WorkspaceBoard(props: {
             onResizeStart={startResize}
           />
         ))}
+        {shown.length === 0 ? (
+          <div className="relative flex flex-1 items-center justify-center rounded-lg border border-dashed">
+            <p className="px-6 text-center text-sm text-muted-foreground">
+              {gt`Drag a session from the list onto this board.`}
+            </p>
+            {dragging ? (
+              <DropZone
+                zone="right"
+                area={{ inset: 0 }}
+                preview={{ inset: 0 }}
+                onDrop={(refs) => {
+                  const dropped = refs[0];
+                  if (dropped && placeOnBoard(toRef(dropped), null, "right")) {
+                    openThread(toRef(dropped));
+                  }
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </SidebarInset>
   );
@@ -296,6 +322,7 @@ function BoardPaneView(props: {
         <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
           {title}
         </h2>
+        <CliOutputsButton threadRef={threadRef} />
         <Button variant="ghost" size="icon-xs" aria-label={gt`Full screen`} onClick={showAlone}>
           <Maximize2Icon />
         </Button>
@@ -314,12 +341,14 @@ function BoardPaneView(props: {
         <div data-side-chat-pane={threadRef.threadId} className="flex min-h-0 flex-1 flex-col">
           <BackgroundThreadContext value>
             <ComposerHandleContext value={null}>
-              <ChatView
-                environmentId={threadRef.environmentId}
-                threadId={threadRef.threadId}
-                routeKind="server"
-                embedded={panel}
-              />
+              <CliSessionOrChat threadRef={threadRef} autoFocus={focused}>
+                <ChatView
+                  environmentId={threadRef.environmentId}
+                  threadId={threadRef.threadId}
+                  routeKind="server"
+                  embedded={panel}
+                />
+              </CliSessionOrChat>
             </ComposerHandleContext>
           </BackgroundThreadContext>
         </div>
@@ -419,7 +448,7 @@ function DropZone(props: {
  */
 export function BoardFullViewChrome(props: { readonly shownRef: ScopedThreadRef | null }) {
   const gt = useGT();
-  const layout = useBoardLayout();
+  const { layout } = activeBoard(useBoards());
   const dragging = useThreadContextDragGhost() !== null;
   const openThread = useOpenThread();
   const { shownRef } = props;

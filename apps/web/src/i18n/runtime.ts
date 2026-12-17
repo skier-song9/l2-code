@@ -4,14 +4,16 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { initializeI18n } from "./initializeI18n";
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
 import { setActiveLocale } from "./messages";
+import { catalogOf } from "./sessionWording";
 
 export interface I18nSnapshot {
+  /** The catalog GT renders. */
   readonly locale: string;
   readonly formattingLocale: string | undefined;
 }
 
 const listeners = new Set<() => void>();
-let snapshot: I18nSnapshot = { locale: DEFAULT_LOCALE, formattingLocale: undefined };
+let snapshot: I18nSnapshot = { locale: catalogOf(DEFAULT_LOCALE), formattingLocale: undefined };
 let requestedLocale: ReturnType<typeof resolveWebLocaleSelection> = {
   catalogLocale: DEFAULT_LOCALE,
   formattingLocale: undefined,
@@ -20,8 +22,9 @@ let requestedLocale: ReturnType<typeof resolveWebLocaleSelection> = {
 function activateLocale(locale: string): void {
   if (requestedLocale.catalogLocale !== locale) return;
   const { formattingLocale } = requestedLocale;
-  if (snapshot.locale === locale && snapshot.formattingLocale === formattingLocale) return;
-  snapshot = { locale, formattingLocale };
+  const catalog = catalogOf(locale);
+  if (snapshot.locale === catalog && snapshot.formattingLocale === formattingLocale) return;
+  snapshot = { locale: catalog, formattingLocale };
   setActiveLocale(locale);
   for (const listener of listeners) listener();
 }
@@ -44,7 +47,7 @@ export function startI18n(): void {
 }
 
 /**
- * Resolves once the requested locale's catalog is in GT's cache; immediate for English. GT's
+ * Resolves once the requested locale's catalog is in GT's cache. GT's
  * provider then renders that locale without a fallback first, so the splash screen is replaced
  * by the app and the language, dates and call-time formatting switch together. A catalog that
  * fails to load still activates: GT renders English and warns.
@@ -52,7 +55,7 @@ export function startI18n(): void {
 export function whenLocaleReady(): Promise<void> {
   const locale = requestedLocale.catalogLocale;
   const activate = () => activateLocale(locale);
-  return getTranslationsSnapshot(locale).then(activate, activate);
+  return getTranslationsSnapshot(catalogOf(locale)).then(activate, activate);
 }
 
 export function subscribeI18n(listener: () => void): () => void {

@@ -1,10 +1,14 @@
 import { initializeGT } from "gt-react";
 
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
+import { SUPPORTED_LOCALES } from "./locales";
+import { catalogOf, REWORDED_ENGLISH, rewordCatalog, SOURCE_ENGLISH } from "./sessionWording";
 
-// English is the source text, so it never loads a chunk.
 async function loadTranslations(locale: string): Promise<unknown> {
-  if (locale === DEFAULT_LOCALE) return {};
+  if (locale === SOURCE_ENGLISH) return {};
+  if (locale === REWORDED_ENGLISH) {
+    return rewordCatalog((await import("./translations/en.json")).default, "en");
+  }
+  if (locale === "ko") return rewordCatalog((await import("./translations/ko.json")).default, "ko");
   const module: { default: unknown } = await import(`./translations/${locale}.json`);
   return module.default;
 }
@@ -12,8 +16,8 @@ async function loadTranslations(locale: string): Promise<unknown> {
 /** Sets up GT's singletons. `<I18nProvider>` names the locale and GT loads its catalog. */
 export function initializeI18n(): void {
   initializeGT({
-    defaultLocale: DEFAULT_LOCALE,
-    locales: [...SUPPORTED_LOCALES],
+    defaultLocale: SOURCE_ENGLISH,
+    locales: SUPPORTED_LOCALES.map(catalogOf),
     loadTranslations,
   });
 }

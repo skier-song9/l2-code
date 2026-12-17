@@ -85,6 +85,7 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  SquareTerminalIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
@@ -110,6 +111,10 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { CLI_SESSION_AGENTS } from "../cliSessionAgents";
+import { useNewCliSession } from "../hooks/useNewCliSession";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { cliSessionsSupportedAtom } from "../state/cliSessions";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
@@ -314,6 +319,13 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
+const SESSION_AGENT_GROUP = "session-agents";
+const FIRST_SESSION_AGENT = "session-agent:claude";
+/** Its rows resolve while rendering, from the project picked before. */
+const SESSION_AGENT_VIEW: CommandPaletteView = {
+  addonIcon: <SquareTerminalIcon className={ADDON_ICON_CLASS} />,
+  groups: [{ value: SESSION_AGENT_GROUP, label: "", items: [] }],
+};
 const latestProjectOpen = new Map<DraftId | null, symbol>();
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
@@ -332,6 +344,8 @@ function openIntentView(
         addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: NEW_THREAD_IN_GROUP, label: resolve(msg("Projects")), items: [] }],
       };
+    case "pick-session-agent":
+      return SESSION_AGENT_VIEW;
     case "change-theme":
       return {
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
@@ -516,11 +530,14 @@ function OpenCommandPaletteDialog(props: {
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
   const isActionsOnly = deferredQuery.startsWith(">");
-  const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
+  const picksAgentFirst = props.openIntent?.kind === "pick-session-agent";
+  const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(
+    picksAgentFirst ? FIRST_SESSION_AGENT : null,
+  );
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
   // A pushed view drops the typed highlight until the user moves it again.
-  const highlightClearedRef = useRef(viewStack.length > 0);
+  const highlightClearedRef = useRef(viewStack.length > 0 && !picksAgentFirst);
   // Entering or leaving browse mode remounts the input; carry the caret across it.
   const remountSelectionRef = useRef<PendingInputSelection | null>(null);
   function clearTypedHighlight(): void {
@@ -563,6 +580,10 @@ function OpenCommandPaletteDialog(props: {
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const startSession = useNewCliSession();
+  const [sessionTarget, setSessionTarget] = useState(() =>
+    props.openIntent?.kind === "pick-session-agent" ? props.openIntent.target : null,
+  );
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const issuesPanelEnvironmentId =
@@ -1104,13 +1125,13 @@ function OpenCommandPaletteDialog(props: {
                 member.id === contextualProjectRef.projectId &&
                 isPickableProjectMember(member),
             );
-          await handleNewThread(
+          pickSessionAgent(
             contextualProjectIsEligible
               ? contextualProjectRef
               : scopeProjectRef(project.environmentId, project.id),
           );
         },
-      });
+      }).map((item) => ({ ...item, keepOpen: true }));
       if (scratchTargetEnvironmentId === null) return projectItems;
 
       const noProjectIndex = newThreadNoProjectIndex(
@@ -1182,6 +1203,20 @@ function OpenCommandPaletteDialog(props: {
     dispatchSearch({ type: "push", view });
     highlightClearedRef.current = true;
     setHighlightedItemValue(null);
+  });
+
+  // Pushed over the list the project came from, so Back returns to it.
+  const pickSessionAgent = useStableCallback((projectRef: ScopedProjectRef): void => {
+    if (!appAtomRegistry.get(cliSessionsSupportedAtom(projectRef.environmentId))) {
+      setOpen(false);
+      void startSession(projectRef);
+      return;
+    }
+    setSessionTarget({ projectRef });
+    pushPaletteView(SESSION_AGENT_VIEW);
+    // One arrow press moves between the two agents, so the first starts out highlighted.
+    highlightClearedRef.current = false;
+    setHighlightedItemValue(FIRST_SESSION_AGENT);
   });
 
   const popView = useStableCallback((): void => {
@@ -1573,6 +1608,22 @@ function OpenCommandPaletteDialog(props: {
         searchTitle: gt`New thread in ${{ project: activeProjectTitle }}`,
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
+        keepOpen: true,
+        run: async () => {
+          await startNewThreadFromContext({
+            activeDraftThread,
+            activeThread: activeThread ?? undefined,
+            defaultProjectRef,
+            handleNewThread: async (projectRef) => pickSessionAgent(projectRef),
+          });
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: "action:new-chat-thread",
+        searchTerms: ["new thread", "chat", "codex", "draft"],
+        title: gt`New chat thread in ${{ project: activeProjectTitle }}`,
+        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           await startNewThreadFromContext({
             activeDraftThread,
@@ -2128,6 +2179,24 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const sessionAgentItems = (["claude", "codex"] as const).map(
+    (agent): CommandPaletteActionItem => {
+      const { label, icon: AgentIcon } = CLI_SESSION_AGENTS[agent];
+      return {
+        kind: "action",
+        value: `session-agent:${agent}`,
+        searchTerms: [agent, label],
+        title: label,
+        icon: <AgentIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          if (sessionTarget === null) return;
+          const { projectRef, group } = sessionTarget;
+          await startSession(projectRef, { agent, ...(group === undefined ? {} : { group }) });
+        },
+      };
+    },
+  );
+
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
@@ -2152,13 +2221,16 @@ function OpenCommandPaletteDialog(props: {
                   items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
                 },
               ]
-            : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
-              ? portForwardItem.groups
-              : currentView?.groups[0]?.value === "themes"
-                ? changeThemeItem.groups
-                : currentView?.groups[0]?.value === "appearance"
-                  ? changeAppearanceItem.groups
-                  : (currentView?.groups ?? rootGroups);
+            : currentView?.groups[0]?.value === SESSION_AGENT_GROUP
+              ? [{ value: SESSION_AGENT_GROUP, label: gt`Start with`, items: sessionAgentItems }]
+              : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) &&
+                  portForwardItem
+                ? portForwardItem.groups
+                : currentView?.groups[0]?.value === "themes"
+                  ? changeThemeItem.groups
+                  : currentView?.groups[0]?.value === "appearance"
+                    ? changeAppearanceItem.groups
+                    : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;

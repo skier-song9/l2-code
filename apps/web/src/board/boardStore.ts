@@ -5,13 +5,17 @@ import { useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
 import {
+  getLocalStorageItem,
   readLocalStorageValue,
   useLocalStorage,
   writeLocalStorageValue,
 } from "../hooks/useLocalStorage";
+import { randomUUID } from "../lib/utils";
 import { m } from "../i18n/messages";
 import {
+  activeBoard,
   BoardLayout,
+  Boards,
   type BoardSide,
   type BoardZone,
   hasBoardPane,
@@ -20,18 +24,49 @@ import {
   placeBoardPane,
   removeBoardPane,
   swapBoardPane,
+  withBoardLayout,
+  withBoardName,
+  withNewBoard,
+  withoutBoard,
 } from "./board.logic";
 
-const STORAGE_KEY = "l2code:board";
-const EMPTY: BoardLayout = [];
+const STORAGE_KEY = "l2code:boards";
 
-export function useBoardLayout(): BoardLayout {
-  return useLocalStorage(STORAGE_KEY, EMPTY, BoardLayout)[0];
+/** Where the only board was kept before there could be several. */
+function readSingleBoard(): BoardLayout {
+  try {
+    return getLocalStorageItem("l2code:board", BoardLayout) ?? [];
+  } catch {
+    return [];
+  }
 }
 
-export const readBoardLayout = () => readLocalStorageValue(STORAGE_KEY, EMPTY, BoardLayout);
+const INITIAL: Boards = {
+  activeId: "1",
+  boards: [{ id: "1", number: 1, name: null, layout: readSingleBoard() }],
+};
+
+export const useBoards = (): Boards => useLocalStorage(STORAGE_KEY, INITIAL, Boards)[0];
+
+const readBoards = () => readLocalStorageValue(STORAGE_KEY, INITIAL, Boards);
+const writeBoards = (boards: Boards) =>
+  writeLocalStorageValue(STORAGE_KEY, boards, INITIAL, Boards);
+
+export const readBoardLayout = () => activeBoard(readBoards()).layout;
 export const writeBoardLayout = (layout: BoardLayout) =>
-  writeLocalStorageValue(STORAGE_KEY, normalizeBoard(layout), EMPTY, BoardLayout);
+  writeBoards(withBoardLayout(readBoards(), normalizeBoard(layout)));
+
+export const setActiveBoard = (id: string) => writeBoards({ ...readBoards(), activeId: id });
+export const renameBoard = (id: string, name: string) =>
+  writeBoards(withBoardName(readBoards(), id, name));
+export const deleteBoard = (id: string) => writeBoards(withoutBoard(readBoards(), id));
+
+/** Adds an empty board, shows it, and returns its id. */
+export function addBoard(): string {
+  const id = randomUUID();
+  writeBoards(withNewBoard(readBoards(), id));
+  return id;
+}
 
 export const isOnBoard = (ref: ScopedThreadRef) => hasBoardPane(readBoardLayout(), ref);
 

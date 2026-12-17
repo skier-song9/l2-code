@@ -2,7 +2,10 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
+import type { ScopedProjectRef } from "@t3tools/contracts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -16,6 +19,8 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { openCommandPalette } from "../commandPaletteBus";
+import { environmentServerConfigsAtom } from "../state/server";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -50,13 +55,6 @@ function IndexDraftLanding() {
   const primary = usePrimaryEnvironment();
   const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
   const connected = useConnectedEnvironmentIds();
-  const handleNewThread = useNewThreadHandler();
-  const router = useRouter();
-  // Read at effect time; this page can stay mounted while the router is already navigating away.
-  const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
-  const startedAttemptRef = useRef<number | null>(null);
-  const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
-
   // A linked machine's cache can beat primary discovery. Bound the wait in case
   // discovery fails before the primary even has a connection state.
   const [deadline] = useState(() => deadlineAfter(PRIMARY_STARTUP_TIMEOUT_MS));
@@ -83,15 +81,80 @@ function IndexDraftLanding() {
   );
   const mostRecentProject =
     waitingForPrimary && !timedOut ? null : (availableProject ?? recentProjects[0] ?? null);
+  if (mostRecentProject !== null) {
+    return (
+      <ProjectLanding
+        projectRef={scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id)}
+      />
+    );
+  }
+  // A pending environment cannot prove the workspace is empty.
+  return bootstrapped ? <NoProjectsHero /> : null;
+}
+
+function ProjectLanding({ projectRef }: { readonly projectRef: ScopedProjectRef }) {
+  const config = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    configs.get(projectRef.environmentId),
+  );
+  // Until the server says whether it runs terminal sessions, a chat draft could open by mistake.
+  if (config === undefined) return null;
+  return config.environment.capabilities.cliSessions === true ? (
+    <SessionLanding projectRef={projectRef} />
+  ) : (
+    <ChatDraftLanding projectRef={projectRef} />
+  );
+}
+
+function SessionLanding({ projectRef }: { readonly projectRef: ScopedProjectRef }) {
+  const gt = useGT();
+  const handleNewThread = useNewThreadHandler();
+  const contentArea = workspaceAreaProps("home", 1, gt({ context: "the home screen" })`Home`);
+  return (
+    <SidebarInset
+      {...contentArea}
+      role="main"
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
+      {isElectron ? <WorkspacePageHeader electron /> : null}
+      <Empty className="flex-1">
+        <EmptyHeader className="max-w-md">
+          <EmptyTitle>
+            <T>What should we work on?</T>
+          </EmptyTitle>
+          <div className="mt-5 flex justify-center gap-2">
+            <Button size="sm" onClick={() => void handleNewThread(projectRef)}>
+              <PlusIcon className="size-4" />
+              <T>New session</T>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openCommandPalette({ open: "add-project" })}
+            >
+              <T>Add project</T>
+            </Button>
+          </div>
+        </EmptyHeader>
+      </Empty>
+    </SidebarInset>
+  );
+}
+
+function ChatDraftLanding({ projectRef }: { readonly projectRef: ScopedProjectRef }) {
+  const handleNewThread = useNewThreadHandler();
+  const router = useRouter();
+  // Read at effect time; this page can stay mounted while the router is already navigating away.
+  const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
+  const startedAttemptRef = useRef<number | null>(null);
+  const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (startedAttemptRef.current === attempt || !isStillOnIndex()) {
       return;
     }
-    const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
     if (readProject(projectRef) === null) {
       return;
     }
@@ -105,22 +168,18 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, projectRef]);
 
-  if (mostRecentProject !== null) {
-    return startState.failed ? (
-      <DraftStartError
-        onRetry={() => {
-          setStartState((state) => ({
-            failed: false,
-            retryRequest: state.retryRequest + 1,
-          }));
-        }}
-      />
-    ) : null;
-  }
-  // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  return startState.failed ? (
+    <DraftStartError
+      onRetry={() => {
+        setStartState((state) => ({
+          failed: false,
+          retryRequest: state.retryRequest + 1,
+        }));
+      }}
+    />
+  ) : null;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

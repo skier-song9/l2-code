@@ -1,4 +1,14 @@
 import {
+  CliSessionArchiveOutputInput,
+  CliSessionCreateError,
+  CliSessionCreateInput,
+  CliSessionOutput,
+  CliSessionOutputError,
+  CliSessionOutputsInput,
+  CliSessionOutputsResult,
+  CliSessionStreamEvent,
+} from "./cliSession.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -602,6 +612,11 @@ export const WS_METHODS = {
   terminalResize: "terminal.resize",
   terminalClear: "terminal.clear",
   terminalClose: "terminal.close",
+
+  cliSessionCreate: "cliSession.create",
+  cliSessionSubscribe: "cliSession.subscribe",
+  cliSessionOutputs: "cliSession.outputs",
+  cliSessionArchiveOutput: "cliSession.archiveOutput",
 
   previewOpen: "preview.open",
   previewResize: "preview.resize",
@@ -2495,6 +2510,30 @@ const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   },
 );
 
+const WsCliSessionCreateRpc = Rpc.make(WS_METHODS.cliSessionCreate, {
+  payload: CliSessionCreateInput,
+  error: Schema.Union([CliSessionCreateError, EnvironmentAuthorizationError]),
+});
+
+const WsCliSessionSubscribeRpc = Rpc.make(WS_METHODS.cliSessionSubscribe, {
+  payload: Schema.Struct({}),
+  success: CliSessionStreamEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsCliSessionOutputsRpc = Rpc.make(WS_METHODS.cliSessionOutputs, {
+  payload: CliSessionOutputsInput,
+  success: CliSessionOutputsResult,
+  error: Schema.Union([CliSessionOutputError, EnvironmentAuthorizationError]),
+});
+
+const WsCliSessionArchiveOutputRpc = Rpc.make(WS_METHODS.cliSessionArchiveOutput, {
+  payload: CliSessionArchiveOutputInput,
+  success: CliSessionOutput,
+  error: Schema.Union([CliSessionOutputError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeTerminalMetadataRpc = Rpc.make(WS_METHODS.subscribeTerminalMetadata, {
   payload: Schema.Struct({}),
   success: TerminalMetadataStreamEvent,
@@ -2931,6 +2970,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsTerminalClearRpc,
   WsTerminalCloseRpc,
   WsSubscribeTerminalMetadataRpc,
+  WsCliSessionCreateRpc,
+  WsCliSessionSubscribeRpc,
+  WsCliSessionOutputsRpc,
+  WsCliSessionArchiveOutputRpc,
   WsPreviewOpenRpc,
   WsPreviewResizeRpc,
   WsPreviewAdjustRpc,

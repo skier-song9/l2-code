@@ -27,7 +27,9 @@ import {
   type AddProjectRemoteSourceReadiness,
 } from "@t3tools/client-runtime/operations/projects";
 import {
+  type ScopedProjectRef,
   type ScopedThreadRef,
+  type ThreadGroup,
   type EnvironmentId,
   type ProjectId,
   type EnvironmentMachineKind,
@@ -89,8 +91,15 @@ export interface WorkspaceFolderPickerTarget {
   readonly mode: "directory" | "project-directory";
 }
 
+/** Where a new session starts once its agent is picked. */
+export interface NewSessionTarget {
+  readonly projectRef: ScopedProjectRef;
+  readonly group?: ThreadGroup;
+}
+
 export type CommandPaletteOpenIntent =
   | { readonly kind: "new-thread-in" | "change-theme" }
+  | { readonly kind: "pick-session-agent"; readonly target: NewSessionTarget }
   | { readonly kind: "change-workspace-folder"; readonly target: WorkspaceFolderPickerTarget }
   | {
       readonly kind: "add-project";
@@ -124,6 +133,7 @@ export type CommandPaletteUiAction =
     }
   | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
   | { readonly _tag: "OpenNewThreadIn" }
+  | { readonly _tag: "OpenPickSessionAgent"; readonly target: NewSessionTarget }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
   | {
@@ -191,6 +201,8 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({ kind: "change-workspace-folder", target: action.target });
     case "OpenNewThreadIn":
       return openWithIntent({ kind: "new-thread-in" });
+    case "OpenPickSessionAgent":
+      return openWithIntent({ kind: "pick-session-agent", target: action.target });
     case "OpenChangeTheme":
       return openWithIntent({ kind: "change-theme" });
   }

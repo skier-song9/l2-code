@@ -61,6 +61,7 @@ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { readSelectedProjectGroupFor } from "../logicalProjects/selection";
+import { openCommandPalette } from "../commandPaletteBus";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
@@ -99,7 +100,32 @@ export function useNewThreadHandler() {
 
 export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;
 
+/**
+ * New threads are agent terminal sessions, so this asks which agent to start. Only a thread opened
+ * with prepared text, which a terminal cannot take, and servers without such sessions get a draft.
+ */
 export function createNewThreadHandler(router: AnyRouter) {
+  const openChatDraft = createChatDraftHandler(router);
+  return async (
+    projectRef: ScopedProjectRef,
+    options?: Parameters<ReturnType<typeof createChatDraftHandler>>[1],
+  ): ReturnType<ReturnType<typeof createChatDraftHandler>> => {
+    if (
+      options?.prompt === undefined &&
+      appAtomRegistry.get(environmentServerConfigsAtom).get(projectRef.environmentId)?.environment
+        .capabilities.cliSessions === true
+    ) {
+      const group = options?.group ?? readSelectedProjectGroupFor(projectRef);
+      openCommandPalette({
+        pickSessionAgent: { projectRef, ...(group === undefined ? {} : { group }) },
+      });
+      return null;
+    }
+    return openChatDraft(projectRef, options);
+  };
+}
+
+export function createChatDraftHandler(router: AnyRouter) {
   const getCurrentRouteTarget = () => {
     const currentRouteParams = router.state.matches[router.state.matches.length - 1]?.params ?? {};
     return resolveThreadRouteTarget(currentRouteParams);

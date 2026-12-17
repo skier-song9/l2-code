@@ -41,7 +41,7 @@ if (isElectron) {
 
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  // Chained so settings have usually hydrated; English resolves without a chunk load.
+  // Chained so settings have usually hydrated.
   initialRouteLoad.then(whenLocaleReady),
 ])
   .then(([ManagedAuthShell]) => {

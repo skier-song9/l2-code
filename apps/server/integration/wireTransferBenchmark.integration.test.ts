@@ -198,6 +198,8 @@ import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.t
 import * as StorageCleanup from "../src/storageCleanup.ts";
 import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
+import * as CliSessions from "../src/cliSession/CliSessions.ts";
+import * as CliSessionThreads from "../src/cliSession/CliSessionThreads.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
@@ -1438,6 +1440,8 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         layerTelemetry,
         layerEnrichment,
         Layer.succeed(TerminalManager.TerminalManager, terminalManager),
+        Layer.mock(CliSessions.CliSessions)({ changes: Stream.empty }),
+        Layer.mock(CliSessionThreads.CliSessionThreads)({}),
         Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(PullRequestService.PullRequestService)({
           diff: () => Effect.succeed(prDiffFixture),

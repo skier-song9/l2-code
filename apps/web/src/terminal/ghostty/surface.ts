@@ -5,11 +5,7 @@ import {
 } from "@t3tools/shared/threadSearch";
 import { isMacPlatform } from "../../lib/utils";
 import { SELECTION_MULTI_CLICK_INTERVAL_MS } from "../../lib/selectionActions";
-import {
-  collectWrappedTerminalLinkLine,
-  extractTerminalLinks,
-  type TerminalLinkMatch,
-} from "../../terminal-links";
+import { extractTerminalLinks, isTerminalUrl, type TerminalLinkMatch } from "../../terminal-links";
 import {
   GHOSTTY_CELL_WIDE,
   GhosttyTerminalCore,
@@ -275,56 +271,137 @@ function terminalColumnAtOffset(row: GhosttySnapshot["rowData"][number], offset:
   return Math.max(0, row.cells.length - 1);
 }
 
+interface TerminalLinkRowSegment {
+  readonly rowIndex: number;
+  readonly text: string;
+  /** Characters of the row left out before `text`: the indent of a row its program broke itself. */
+  readonly skip: number;
+  readonly startIndex: number;
+  readonly endIndex: number;
+  readonly hardBreak: boolean;
+}
+
+const HARD_WRAP_MAX_INDENT = 12;
+const BLANK_OR_BOX = /[\s\u2500-\u259f]/;
+
+function lastInkColumn(row: GhosttySnapshot["rowData"][number]): number {
+  for (let column = row.cells.length - 1; column >= 0; column -= 1) {
+    const cell = row.cells[column];
+    if (cell && terminalCellText(cell).trim() !== "") return column;
+  }
+  return -1;
+}
+
+/**
+ * Claude Code and Codex lay out their own text: a long path fills the row and goes on, indented, on
+ * the next one, with no soft wrap between them. The indent of that next row, when `row` reads so.
+ */
+function hardWrapIndent(
+  row: GhosttySnapshot["rowData"][number],
+  next: GhosttySnapshot["rowData"][number] | undefined,
+): number | null {
+  if (!next || next.isWrapContinuation || row.wrapsToNext) return null;
+  if (lastInkColumn(row) < row.cells.length - 2) return null;
+  const words = terminalRowText(row, true).trim().split(/\s+/);
+  const last = words.at(-1)?.at(-1);
+  if (last === undefined || BLANK_OR_BOX.test(last)) return null;
+  // Prose fills a row too; a path's row ends in a word with a separator or is that word alone.
+  if (words.length > 1 && !/[\\/]/.test(words.at(-1)!)) return null;
+  const nextText = terminalRowText(next, true);
+  const indent = nextText.length - nextText.trimStart().length;
+  const first = nextText[indent];
+  if (indent < 1 || indent > HARD_WRAP_MAX_INDENT || first === undefined) return null;
+  return BLANK_OR_BOX.test(first) ? null : indent;
+}
+
+function collectTerminalLinkRows(
+  rows: GhosttySnapshot["rowData"],
+  rowIndex: number,
+): TerminalLinkRowSegment[] | null {
+  let start = rowIndex;
+  while (
+    start > 0 &&
+    (rows[start]?.isWrapContinuation === true ||
+      hardWrapIndent(rows[start - 1]!, rows[start]) !== null)
+  ) {
+    start -= 1;
+  }
+  // A wrapped line starting above the viewport would produce a truncated, incorrect link.
+  if (!rows[start] || rows[start]!.isWrapContinuation) return null;
+  const segments: TerminalLinkRowSegment[] = [];
+  let skip = 0;
+  let hardBreak = false;
+  let offset = 0;
+  for (let index = start; rows[index]; index += 1) {
+    const row = rows[index]!;
+    const next = rows[index + 1];
+    const soft = next?.isWrapContinuation === true;
+    const indent = soft ? null : hardWrapIndent(row, next);
+    const text = terminalRowText(row, !soft).slice(skip);
+    segments.push({
+      rowIndex: index,
+      text,
+      skip,
+      startIndex: offset,
+      endIndex: offset + text.length,
+      hardBreak,
+    });
+    offset += text.length;
+    if (!soft && indent === null) break;
+    skip = indent ?? 0;
+    hardBreak = indent !== null;
+  }
+  return segments;
+}
+
+function withLastFallback(
+  link: TerminalLinkWithRange,
+  last: TerminalLinkWithRange | null,
+): TerminalLinkWithRange {
+  if (!last) return link;
+  return {
+    ...link,
+    fallback: link.fallback ? withLastFallback(link.fallback, last) : last,
+  };
+}
+
 export function terminalLinkAtPositionWithRange(
   rows: GhosttySnapshot["rowData"],
   rowIndex: number,
   column: number,
   folder?: string,
 ): TerminalLinkWithRange | null {
-  const wrappedLine = collectWrappedTerminalLinkLine(rowIndex + 1, (index) => {
-    const row = rows[index];
-    if (!row) return null;
-    return {
-      isWrapped: row.isWrapContinuation,
-      translateToString: (trimRight = false) => terminalRowText(row, trimRight),
-    };
-  });
-  if (!wrappedLine) return null;
-  // A wrapped line starting above the viewport would produce a truncated, incorrect link.
-  const firstSegment = wrappedLine.segments[0];
-  if (firstSegment && rows[firstSegment.bufferLineNumber - 1]?.isWrapContinuation) {
-    return null;
-  }
-  const segment = wrappedLine.segments.find((value) => value.bufferLineNumber === rowIndex + 1);
+  const segments = collectTerminalLinkRows(rows, rowIndex);
+  if (!segments) return null;
+  const text = segments.map((segment) => segment.text).join("");
+  const segment = segments.find((value) => value.rowIndex === rowIndex);
   const row = rows[rowIndex];
   if (!segment || !row) return null;
-  const lastSegment = wrappedLine.segments.at(-1);
-  const lastRow = lastSegment ? rows[lastSegment.bufferLineNumber - 1] : undefined;
+  const lastSegment = segments.at(-1);
+  const lastRow = lastSegment ? rows[lastSegment.rowIndex] : undefined;
   const continuesBelowViewport = lastRow !== undefined && lastRow.wrapsToNext;
   const hitColumn = row.cells[column]?.wide === GHOSTTY_CELL_WIDE.spacerTail ? column - 1 : column;
-  const offset = segment.startIndex + terminalColumnOffset(row, hitColumn);
+  const offsetInRow = terminalColumnOffset(row, hitColumn) - segment.skip;
+  if (offsetInRow < 0) return null;
+  const offset = segment.startIndex + offsetInRow;
+  const segmentAt = (at: number) =>
+    segments.find((value) => at >= value.startIndex && at < value.endIndex);
+  const pointAt = (at: number) => {
+    const atSegment = segmentAt(at);
+    const atRow = atSegment ? rows[atSegment.rowIndex] : undefined;
+    if (!atSegment || !atRow) return null;
+    const x = terminalColumnAtOffset(atRow, at - atSegment.startIndex + atSegment.skip);
+    return { row: atRow, x, y: atSegment.rowIndex };
+  };
   const rangeOf = (start: number, end: number): GhosttyCellRange | null => {
-    const startSegment = wrappedLine.segments.find(
-      (value) => start >= value.startIndex && start < value.endIndex,
-    );
-    const endSegment = wrappedLine.segments.find(
-      (value) => end - 1 >= value.startIndex && end - 1 < value.endIndex,
-    );
-    const startRow = startSegment ? rows[startSegment.bufferLineNumber - 1] : undefined;
-    const endRow = endSegment ? rows[endSegment.bufferLineNumber - 1] : undefined;
-    if (!startSegment || !endSegment || !startRow || !endRow) return null;
-    const endColumn = terminalColumnAtOffset(endRow, end - 1 - endSegment.startIndex);
+    const from = pointAt(start);
+    const to = pointAt(end - 1);
+    if (!from || !to) return null;
     return {
-      start: {
-        x: terminalColumnAtOffset(startRow, start - startSegment.startIndex),
-        y: startSegment.bufferLineNumber - 1,
-      },
+      start: { x: from.x, y: from.y },
       end: {
-        x:
-          endRow.cells[endColumn + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail
-            ? endColumn + 1
-            : endColumn,
-        y: endSegment.bufferLineNumber - 1,
+        x: to.row.cells[to.x + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail ? to.x + 1 : to.x,
+        y: to.y,
       },
     };
   };
@@ -339,9 +416,19 @@ export function terminalLinkAtPositionWithRange(
     const fallback = shorter && contains(shorter) ? linkOf({ kind: "path", ...shorter }) : null;
     return { text: match.text, range, ...(fallback ? { fallback } : {}) };
   };
-  const match = extractTerminalLinks(wrappedLine.text, folder).find(contains);
-  if (!match || (match.end === wrappedLine.text.length && continuesBelowViewport)) return null;
-  return linkOf(match);
+  const match = extractTerminalLinks(text, folder).find(contains);
+  if (!match || (match.end === text.length && continuesBelowViewport)) return null;
+  const link = linkOf(match);
+  if (!link) return null;
+  // Rows joined at a break the program made may also be two separate things.
+  const breaks = segments.filter((value) => value.hardBreak).map((value) => value.startIndex);
+  const from = breaks.findLast((at) => at <= offset) ?? 0;
+  const to = breaks.find((at) => at > offset) ?? text.length;
+  if (from <= match.start && to >= match.end) return link;
+  const unjoined = extractTerminalLinks(text.slice(from, to), folder)
+    .map((value) => ({ ...value, start: value.start + from, end: value.end + from }))
+    .find(contains);
+  return withLastFallback(link, unjoined ? linkOf(unjoined) : null);
 }
 
 export function isTerminalCopyShortcut(
@@ -574,6 +661,8 @@ export interface GhosttyTerminalSurfaceOptions {
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
   readonly canActivateLink?: (text: string) => boolean;
+  /** Whether Ctrl+click on a path, a right click on macOS, goes to `onLinkActivate` to reveal it. */
+  readonly canRevealLink?: () => boolean;
   readonly validateLink?: (text: string) => Promise<boolean>;
   /** The terminal's working folder: an unquoted path under it may hold the folder's spaces. */
   readonly linkFolder?: string;
@@ -628,6 +717,7 @@ export class GhosttyTerminalSurface {
   private scrollbarPointerId: number | null = null;
   private scrollbarPointerOffset = 0;
   private disposed = false;
+  private clipboardReadPrompts = false;
   private resizeNotifyTimer: number | null = null;
   private originY = CONTENT_PADDING;
   private mountHeight = 0;
@@ -735,6 +825,20 @@ export class GhosttyTerminalSurface {
     this.reducedMotionMedia?.addEventListener("change", this.onReducedMotionChange);
     mount.ownerDocument.fonts.addEventListener("loadingdone", this.onFontsLoaded);
     this.stopObservingResize = observeResize(mount, () => this.fit());
+    this.checkClipboardReadPrompts();
+  }
+
+  // Safari and Firefox reject this query and answer a read with a Paste button that holds
+  // back the native paste until it is dismissed.
+  private checkClipboardReadPrompts(): void {
+    void this.view.navigator.permissions?.query({ name: "clipboard-read" as PermissionName }).then(
+      (status) => {
+        this.clipboardReadPrompts = status.state !== "granted";
+      },
+      () => {
+        this.clipboardReadPrompts = true;
+      },
+    );
   }
 
   static async create(
@@ -1340,7 +1444,7 @@ export class GhosttyTerminalSurface {
       const gesture = { code: event.code, readText: "" };
       this.pasteShortcutGesture = gesture;
       const clipboard = this.view.navigator.clipboard;
-      if (typeof clipboard?.readText === "function") {
+      if (!this.clipboardReadPrompts && typeof clipboard?.readText === "function") {
         // Keep native paste available if the read is denied. The token drops
         // a late read; the gesture drops a native duplicate when the read wins.
         const token = ++this.pasteShortcutToken;
@@ -1980,6 +2084,17 @@ export class GhosttyTerminalSurface {
   private readonly onContextMenu = (event: MouseEvent) => {
     if (shouldReportTerminalMouse(this.core.isMouseTracking(), event)) {
       event.preventDefault();
+      return;
+    }
+    // macOS turns Ctrl+click into this menu; on a link it reveals the file instead.
+    const link =
+      event.ctrlKey && isMacPlatform(navigator.platform) && this.options.canRevealLink?.()
+        ? this.linkAt(event.clientX, event.clientY, true)
+        : null;
+    if (link && !isTerminalUrl(link.text)) {
+      event.preventDefault();
+      this.linkActivationRequestId += 1;
+      this.activateLink(link, event);
       return;
     }
     this.options.onContextMenu?.(event);

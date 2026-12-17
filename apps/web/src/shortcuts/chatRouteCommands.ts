@@ -14,11 +14,8 @@ import {
   resolveScopedNewThreadProjectRef,
   shouldCreateNewThreadInCurrentProject,
 } from "../components/Sidebar.logic";
-import {
-  createNewThreadHandler,
-  readLastUsedProjectKey,
-  resolveDefaultProjectRef,
-} from "../hooks/useHandleNewThread";
+import { readLastUsedProjectKey, resolveDefaultProjectRef } from "../hooks/useHandleNewThread";
+import { createNewCliSessionHandler } from "../hooks/useNewCliSession";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -51,7 +48,7 @@ const CHAT_ROUTE_ID = "/_chat";
  * the scope is registered once instead of re-registering on every store change.
  */
 export function installChatRouteCommands(router: AnyRouter): () => void {
-  const handleNewThread = createNewThreadHandler(router);
+  const startSession = createNewCliSessionHandler(router);
   const scratch = createScratchProjectActions({
     environments: () =>
       [...appAtomRegistry.get(environmentPresentations.presentationsAtom)].map(
@@ -59,7 +56,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       ),
     primaryEnvironmentId: () => appAtomRegistry.get(primaryEnvironmentIdAtom),
     registry: appAtomRegistry,
-    handleNewThread,
+    startSession,
   });
 
   const readRouteTarget = () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
@@ -102,7 +99,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread,
+      handleNewThread: startSession,
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
@@ -170,7 +167,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         });
         if (scopedProjectRef) {
           claim(event);
-          void handleNewThread(scopedProjectRef);
+          void startSession(scopedProjectRef);
           return;
         }
         if (

@@ -655,6 +655,62 @@ export function terminalDeleteShortcutData(
     : null;
 }
 
+/**
+ * Keys the L2-code Claude Code plugin reads as prompt editing commands: Ctrl+Shift+F5 to F12,
+ * then the same with Alt. Claude Code binds none of them, so without the plugin they do nothing.
+ */
+const CLI_PROMPT_KEYS = {
+  undo: "\u001b[15;6~",
+  redo: "\u001b[17;6~",
+  left: "\u001b[18;6~",
+  right: "\u001b[19;6~",
+  up: "\u001b[20;6~",
+  down: "\u001b[21;6~",
+  copy: "\u001b[23;6~",
+  cut: "\u001b[24;6~",
+  wordLeft: "\u001b[18;8~",
+  wordRight: "\u001b[19;8~",
+  start: "\u001b[20;8~",
+  end: "\u001b[21;8~",
+  lineStart: "\u001b[23;8~",
+  lineEnd: "\u001b[24;8~",
+} as const;
+
+export function cliPromptEditShortcutData(
+  event: ShortcutEventLike,
+  platform = navigator.platform,
+): string | null {
+  if (event.type !== undefined && event.type !== "keydown") return null;
+  const keys = resolveEventKeys(event);
+  if (!event.altKey && event.ctrlKey !== event.metaKey && keys.has("z")) {
+    return event.shiftKey ? CLI_PROMPT_KEYS.redo : CLI_PROMPT_KEYS.undo;
+  }
+  if (isMacPlatform(platform) && event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (!event.shiftKey && keys.has("c")) return CLI_PROMPT_KEYS.copy;
+    if (!event.shiftKey && keys.has("x")) return CLI_PROMPT_KEYS.cut;
+  }
+  if (!event.shiftKey) return null;
+  const byWord = (event.altKey || event.ctrlKey) && !event.metaKey;
+  const toEdge = event.metaKey && !event.altKey && !event.ctrlKey;
+  if (event.metaKey && !toEdge) return null;
+  switch (normalizeEventKey(event.key)) {
+    case "arrowleft":
+      return CLI_PROMPT_KEYS[toEdge ? "lineStart" : byWord ? "wordLeft" : "left"];
+    case "arrowright":
+      return CLI_PROMPT_KEYS[toEdge ? "lineEnd" : byWord ? "wordRight" : "right"];
+    case "arrowup":
+      return CLI_PROMPT_KEYS[toEdge ? "start" : "up"];
+    case "arrowdown":
+      return CLI_PROMPT_KEYS[toEdge ? "end" : "down"];
+    case "home":
+      return CLI_PROMPT_KEYS.lineStart;
+    case "end":
+      return CLI_PROMPT_KEYS.lineEnd;
+    default:
+      return null;
+  }
+}
+
 export function terminalNavigationShortcutData(
   event: ShortcutEventLike,
   platform = navigator.platform,

@@ -25,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  CLI_SESSION_TERMINAL_ID,
   AuthPreviewOperateScope,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
@@ -55,7 +56,8 @@ import { Button } from "~/components/ui/button";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
   GhosttyTerminalSurface,
@@ -68,6 +70,7 @@ import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
+  cliPromptEditShortcutData,
   isDiffToggleShortcut,
   isTerminalClearShortcut,
   isTerminalFindShortcut,
@@ -89,6 +92,7 @@ import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
 import { useClientSettings } from "../hooks/useSettings";
+import { isPreviewedFile } from "../cliSidePanelStore";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -101,6 +105,8 @@ import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
+import { readCliSession } from "../state/cliSessions";
+import { hasCommandForKeyDown } from "../shortcuts/dispatcher";
 import { terminalInputWriter } from "./terminal/terminalInputWriter";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
@@ -512,6 +518,10 @@ interface TerminalViewportProps {
   autoFocus?: boolean;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
+  /** Shows a clicked image, document or page in the app instead of the user's editor. */
+  onPreviewFile?: (path: string) => void;
+  /** Shows a Ctrl+clicked path in Finder. */
+  onRevealPath?: (path: string) => void;
 }
 
 interface TerminalLaunchLocation {
@@ -547,6 +557,8 @@ function TerminalSessionViewport({
   autoFocus = false,
   visible,
   keybindings,
+  onPreviewFile,
+  onRevealPath,
 }: TerminalViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const autoFocusedRef = useRef(false);
@@ -632,6 +644,13 @@ function TerminalSessionViewport({
     worktreePath ?? cwd,
   );
   const openTerminalPath = useEffectEvent((target: string) => openInPreferredEditor(target));
+  const revealTerminalPath = useEffectEvent((path: string) => onRevealPath?.(path));
+  const canRevealTerminalPath = useEffectEvent(() => onRevealPath !== undefined);
+  const previewTerminalFile = useEffectEvent((path: string) => {
+    if (!onPreviewFile || !isPreviewedFile(path)) return false;
+    onPreviewFile(path);
+    return true;
+  });
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
@@ -795,6 +814,7 @@ function TerminalSessionViewport({
         beforeKey: (event) => handleBeforeKey(event),
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
+        canRevealLink: () => canRevealTerminalPath(),
         validateLink: (text) => validateTerminalLink(text),
         linkFolder: cwd,
         onLinkHover: (text, ...fallbacks) =>
@@ -1021,13 +1041,16 @@ function TerminalSessionViewport({
         }
       };
 
-      const canWriteInput = () => readEnvironmentScope(environmentId, AuthTerminalOperateScope);
-      const writeInputChunk = (
+      // Hoisted: replaying a program's screen can focus it, which reports before this line runs.
+      function canWriteInput() {
+        return readEnvironmentScope(environmentId, AuthTerminalOperateScope);
+      }
+      function writeInputChunk(
         data: string,
         kind?: "binary" | "reply",
         options?: Pick<TerminalWriteInput, "bracketedPaste" | "plainWrite" | "expectedPid">,
-      ) =>
-        retainedTerminalWrite.current({
+      ) {
+        return retainedTerminalWrite.current({
           environmentId,
           input: {
             threadId,
@@ -1037,11 +1060,8 @@ function TerminalSessionViewport({
             ...options,
           },
         });
-      const sendTerminalInput = (
-        data: string,
-        fallbackError: string,
-        kind?: "binary" | "reply",
-      ) => {
+      }
+      function sendTerminalInput(data: string, fallbackError: string, kind?: "binary" | "reply") {
         // The server rejects input until the shell runs, and each rejection would print an error.
         // Input belongs to the shell and surface it was typed into; a restart the client has seen drops what is left.
         const session = readTerminalSession();
@@ -1151,7 +1171,7 @@ function TerminalSessionViewport({
           () =>
             report(m(msg("Terminal paste interrupted. Paste again when the terminal is ready."))),
         );
-      };
+      }
 
       function handleBeforeKey(event: KeyboardEvent): boolean {
         const currentKeybindings = readKeybindings();
@@ -1179,6 +1199,28 @@ function TerminalSessionViewport({
         }
 
         const activeTerminal = terminalRef.current;
+        const cliEditData =
+          terminalId === CLI_SESSION_TERMINAL_ID &&
+          // Only Claude Code has the mod that answers these keys.
+          readCliSession({ environmentId, threadId })?.agent === "claude" &&
+          activeTerminal?.isAlternateScreen() &&
+          !(event.metaKey && activeTerminal.hasSelection())
+            ? cliPromptEditShortcutData(event)
+            : null;
+        if (cliEditData !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          void sendTerminalInput(cliEditData, m(msg("Failed to move cursor")));
+          return false;
+        }
+        // A CLI session takes the chat's place, so the app keeps its Cmd shortcuts there.
+        if (
+          terminalId === CLI_SESSION_TERMINAL_ID &&
+          event.metaKey &&
+          hasCommandForKeyDown(event)
+        ) {
+          return false;
+        }
         const navigationData = activeTerminal
           ? terminalPromptNavigationData(activeTerminal, event)
           : null;
@@ -1246,6 +1288,15 @@ function TerminalSessionViewport({
           return;
         }
         const target = resolveTerminalLinkTarget(text, cwd, readHostname());
+        if (!/^file:/i.test(target)) {
+          const { path } = splitFilePathPosition(target);
+          // macOS turns Ctrl+click into a right click, so it is free to mean "show in Finder".
+          if (event.ctrlKey && isMacPlatform(navigator.platform)) {
+            revealTerminalPath(path);
+            return;
+          }
+          if (previewTerminalFile(path)) return;
+        }
         void (async () => {
           const result = await openTerminalPath(target);
           if (result._tag === "Success" || isAtomCommandInterrupted(result)) {

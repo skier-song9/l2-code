@@ -247,6 +247,8 @@ import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecr
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
+import * as CliSessions from "./cliSession/CliSessions.ts";
+import * as CliSessionThreads from "./cliSession/CliSessionThreads.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
@@ -2142,6 +2144,8 @@ export const layerWsRpc = (
       const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
       const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
       const terminalManager = yield* TerminalManager.TerminalManager;
+      const cliSessions = yield* CliSessions.CliSessions;
+      const cliSessionThreads = yield* CliSessionThreads.CliSessionThreads;
       const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
         threadManagement.getThreadShell,
       );
@@ -4391,6 +4395,12 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
+        [WS_METHODS.cliSessionCreate]: (input) => cliSessionThreads.create(input),
+        [WS_METHODS.cliSessionSubscribe]: () => cliSessions.changes,
+        [WS_METHODS.cliSessionOutputs]: ({ threadId }) =>
+          cliSessions.outputs(threadId).pipe(Effect.map((outputs) => ({ outputs }))),
+        [WS_METHODS.cliSessionArchiveOutput]: ({ threadId, path }) =>
+          cliSessions.archiveOutput(threadId, path),
         [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),

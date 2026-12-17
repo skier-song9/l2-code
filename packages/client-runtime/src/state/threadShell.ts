@@ -1,3 +1,5 @@
+import type { CliSession } from "@t3tools/contracts";
+import { type CliSessionsByThread, withCliSession } from "./cliSession.ts";
 import { mFallback, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type {
@@ -368,6 +370,7 @@ function sameQuietThreadShell(
     previous.connectionPhase === next.connectionPhase &&
     previous.pendingSubagentRequest === next.pendingSubagentRequest &&
     previous.remoteWorking === next.remoteWorking &&
+    previous.cliSession === next.cliSession &&
     sameQuietThread(previous.source, next.source, threadRuntimeIsActive(next.runtime))
   );
 }
@@ -399,6 +402,8 @@ function quietRows<Row>(
   });
   return Atom.make((get) => get(rows).quiet).pipe(Atom.withEquality(arrayElementsEqual<Row>));
 }
+
+const NO_CLI_SESSIONS: CliSessionsByThread = new Map();
 
 const shellKey = (thread: EnvironmentThreadShell) =>
   threadKey({ environmentId: thread.environmentId, threadId: thread.id });
@@ -452,6 +457,8 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** The environment's CLI sessions, for clients that can show them. */
+  readonly cliSessionsAtom?: (environmentId: EnvironmentId) => Atom.Atom<CliSessionsByThread>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -459,11 +466,20 @@ export function createEnvironmentThreadShellAtoms(input: {
     OrchestrationV2ThreadShell,
     Map<string, EnvironmentThreadShell>
   >();
+  const cliShells = new WeakMap<
+    EnvironmentThreadShell,
+    WeakMap<CliSession, Map<string, EnvironmentThreadShell>>
+  >();
+  const cliSessionsOf = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
+    input.cliSessionsAtom === undefined
+      ? NO_CLI_SESSIONS
+      : get(input.cliSessionsAtom(environmentId));
   const scopedThread = (
     environmentId: EnvironmentId,
     thread: OrchestrationV2ThreadShell,
     subagentRequests: ReadonlyMap<ThreadId, PendingSubagentRequest>,
     connectionPhase: EnvironmentConnectionPhase | undefined,
+    cliSessions: CliSessionsByThread,
     remoteWork?: ReadonlySet<string>,
   ) => {
     let byEnvironment = scopedThreads.get(thread);
@@ -485,14 +501,23 @@ export function createEnvironmentThreadShellAtoms(input: {
       value = { ...shell, remoteWorking: remote && !ownState };
       byEnvironment.set(key, value);
     }
+    let shells = byEnvironment;
+    const cliSession = cliSessions.get(thread.id);
+    if (cliSession !== undefined) {
+      let bySession = cliShells.get(value);
+      if (bySession === undefined) cliShells.set(value, (bySession = new WeakMap()));
+      shells = bySession.get(cliSession) ?? new Map([[key, withCliSession(value, cliSession)]]);
+      bySession.set(cliSession, shells);
+      value = shells.get(key)!;
+    }
     // A reconnect flips the phase of every environment at once. Idle rows keep their
     // identity, or each flip rebuilds every list holding them once per row.
     if (connectionPhase === undefined || !threadFollowsConnection(value)) return value;
     const phasedKey = `${key}:${connectionPhase}`;
-    let phased = byEnvironment.get(phasedKey);
+    let phased = shells.get(phasedKey);
     if (phased === undefined) {
       phased = { ...value, connectionPhase };
-      byEnvironment.set(phasedKey, phased);
+      shells.set(phasedKey, phased);
     }
     return phased;
   };
@@ -732,6 +757,7 @@ export function createEnvironmentThreadShellAtoms(input: {
             source,
             get(pendingSubagentRequestsAtom(ref.environmentId)),
             get(input.connectionPhaseAtom(ref.environmentId)),
+            cliSessionsOf(get, ref.environmentId),
             get(remoteWorkAtom),
           );
     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
@@ -810,6 +836,7 @@ export function createEnvironmentThreadShellAtoms(input: {
                 thread,
                 get(pendingSubagentRequestsAtom(environmentId)),
                 get(input.connectionPhaseAtom(environmentId)),
+                cliSessionsOf(get, environmentId),
               ),
             );
           }
@@ -852,6 +879,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           thread,
           subagentRequests,
           get(input.connectionPhaseAtom(ref.environmentId)),
+          cliSessionsOf(get, ref.environmentId),
         ),
       );
       if (
@@ -888,6 +916,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         const threads = get(environmentThreadIndexAtom(projectRef.environmentId));
         const subagentRequests = get(pendingSubagentRequestsAtom(projectRef.environmentId));
         const connectionPhase = get(input.connectionPhaseAtom(projectRef.environmentId));
+        const cliSessions = cliSessionsOf(get, projectRef.environmentId);
         for (const ref of refs) {
           const key = threadKey(ref);
           if (seen.has(key)) {
@@ -897,7 +926,14 @@ export function createEnvironmentThreadShellAtoms(input: {
           const thread = threads.get(ref.threadId);
           if (thread !== undefined) {
             next.push(
-              scopedThread(ref.environmentId, thread, subagentRequests, connectionPhase, remote),
+              scopedThread(
+                ref.environmentId,
+                thread,
+                subagentRequests,
+                connectionPhase,
+                cliSessions,
+                remote,
+              ),
             );
           }
         }
@@ -929,8 +965,18 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
+      const cliSessions = cliSessionsOf(get, environmentId);
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
+        next.push(
+          scopedThread(
+            environmentId,
+            thread,
+            subagentRequests,
+            connectionPhase,
+            cliSessions,
+            remote,
+          ),
+        );
       }
     }
     return next;
@@ -1089,6 +1135,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
+      const cliSessions = cliSessionsOf(get, environmentId);
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
@@ -1099,7 +1146,16 @@ export function createEnvironmentThreadShellAtoms(input: {
         ) {
           continue;
         }
-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
+        next.push(
+          scopedThread(
+            environmentId,
+            thread,
+            subagentRequests,
+            connectionPhase,
+            cliSessions,
+            remote,
+          ),
+        );
       }
     }
     const movedCopies = movedThreadCopyKeys(next);

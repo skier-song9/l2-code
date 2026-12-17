@@ -425,6 +425,23 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(harness.onData.mock.calls).toEqual([["echo hi"]]);
   });
 
+  it("leaves the paste to the browser where a clipboard read would prompt", async () => {
+    const harness = createHarness();
+    const readText = vi.fn(() => new Promise<string>(() => {}));
+    vi.stubGlobal("navigator", {
+      platform: "MacIntel",
+      clipboard: { readText },
+      permissions: { query: () => Promise.reject(new TypeError("unsupported")) },
+    });
+    const surface = await harness.create({ beforeKey: () => true });
+
+    key(surface, "v", "KeyV", { metaKey: true });
+    paste(surface, "echo hi");
+
+    expect(readText).not.toHaveBeenCalled();
+    expect(harness.onData.mock.calls).toEqual([["echo hi"]]);
+  });
+
   it.each(["V keyup", "Meta keyup without V keyup"])(
     "accepts a later identical menu paste after %s",
     async (end) => {
@@ -644,6 +661,35 @@ describe("terminalLinkAtPositionWithRange", () => {
         end: { x: 12, y: 1 },
       },
     });
+  });
+
+  it("joins a path its program broke at the edge and indented", () => {
+    const row = (text: string): GhosttyRow => ({
+      cells: Array.from(text.padEnd(20), (character) => cell(character)),
+      text: text.trimEnd(),
+      isWrapContinuation: false,
+      wrapsToNext: false,
+    });
+    const rows = [
+      row("⏺ Saved /tmp/s/out/"),
+      row("  chart_final.png ok"),
+      row("  /tmp/a.png"),
+      row("──────────────────"),
+      row("  /tmp/b.png"),
+    ];
+
+    expect(terminalLinkAtPositionWithRange(rows, 1, 4)).toEqual({
+      text: "/tmp/s/out/chart_final.png",
+      range: { start: { x: 8, y: 0 }, end: { x: 16, y: 1 } },
+    });
+    expect(terminalLinkAtPositionWithRange(rows, 0, 10)).toEqual({
+      text: "/tmp/s/out/chart_final.png",
+      range: { start: { x: 8, y: 0 }, end: { x: 16, y: 1 } },
+      fallback: { text: "/tmp/s/out/", range: { start: { x: 8, y: 0 }, end: { x: 18, y: 0 } } },
+    });
+    expect(terminalLinkAtPositionWithRange(rows, 2, 4)?.text).toBe("/tmp/a.png");
+    expect(terminalLinkAtPositionWithRange(rows, 4, 4)?.text).toBe("/tmp/b.png");
+    expect(terminalLinkAtPositionWithRange(rows, 1, 0)).toBeNull();
   });
 });
 

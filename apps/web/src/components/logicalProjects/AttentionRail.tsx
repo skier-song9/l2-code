@@ -11,9 +11,19 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BellIcon, PanelRightCloseIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import {
+  BellIcon,
+  ChevronDownIcon,
+  LayoutGridIcon,
+  PanelRightCloseIcon,
+  PlusIcon,
+} from "lucide-react";
+import * as Schema from "effect/Schema";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
+import { addBoard } from "../../board/boardStore";
+
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -31,6 +41,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { BoardList } from "../board/BoardList";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
@@ -334,7 +345,31 @@ function CollapsedAttentionRail({ onOpen }: { readonly onOpen: () => void }) {
   );
 }
 
-/** The rightmost column: threads waiting on the user, by project, and provider usage left. */
+function RailSectionToggle(props: {
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={props.expanded}
+      onClick={() => props.onExpandedChange(!props.expanded)}
+      className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium hover:bg-accent/60"
+    >
+      {props.children}
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0 text-muted-foreground transition-transform",
+          !props.expanded && "-rotate-90",
+        )}
+      />
+    </button>
+  );
+}
+
+/** The rightmost column: the boards, threads waiting on the user, and provider usage left. */
 export function AttentionRail({
   open,
   onOpenChange,
@@ -343,32 +378,72 @@ export function AttentionRail({
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
+  const [boardsShown, setBoardsShown] = useLocalStorage(
+    "l2code:rail-boards-shown",
+    true,
+    Schema.Boolean,
+  );
+  const [waitingShown, setWaitingShown] = useLocalStorage(
+    "l2code:rail-waiting-shown",
+    true,
+    Schema.Boolean,
+  );
+  const [renamingBoard, setRenamingBoard] = useState<string | null>(null);
+  const waiting = useAttentionGroups(useLogicalProjects()).reduce(
+    (sum, group) => sum + group.items.length,
+    0,
+  );
   if (!open) return <CollapsedAttentionRail onOpen={() => onOpenChange(true)} />;
   return (
     <aside
       data-attention-rail=""
-      aria-label={gt`Waiting on you`}
+      aria-label={gt`Boards and waiting sessions`}
       className="hidden w-64 shrink-0 flex-col border-s bg-sidebar text-sidebar-foreground lg:flex"
     >
-      <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 ps-3 pe-2">
-        <BellIcon aria-hidden className="size-3.5 text-muted-foreground" />
-        <span className="text-sm font-medium">
-          <T>Waiting on you</T>
-        </span>
-        <span className="ms-auto flex">
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label={gt`Hide this column`}
-            onClick={() => onOpenChange(false)}
-          >
-            <PanelRightCloseIcon aria-hidden />
-          </Button>
-        </span>
+      <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 px-1.5">
+        <RailSectionToggle expanded={boardsShown} onExpandedChange={setBoardsShown}>
+          <LayoutGridIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <T>Boards</T>
+        </RailSectionToggle>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={gt`New board`}
+          onClick={() => {
+            setBoardsShown(true);
+            setRenamingBoard(addBoard());
+            void navigate({ to: "/board" });
+          }}
+        >
+          <PlusIcon aria-hidden />
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={gt`Hide this column`}
+          onClick={() => onOpenChange(false)}
+        >
+          <PanelRightCloseIcon aria-hidden />
+        </Button>
       </header>
+      {boardsShown ? (
+        <BoardList renamingId={renamingBoard} onRenamingIdChange={setRenamingBoard} />
+      ) : null}
+      <div className="flex shrink-0 border-t px-1.5 py-1">
+        <RailSectionToggle expanded={waitingShown} onExpandedChange={setWaitingShown}>
+          <BellIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <T>Waiting on you</T>
+          {waiting > 0 ? (
+            <span className="ms-auto rounded-full bg-warning px-1.5 font-medium text-3xs text-warning-foreground">
+              {waiting}
+            </span>
+          ) : null}
+        </RailSectionToggle>
+      </div>
       <ScrollArea className="min-h-0 flex-1">
-        <AttentionList nowMs={nowMs} />
+        {waitingShown ? <AttentionList nowMs={nowMs} /> : null}
       </ScrollArea>
       <UsageBars nowMs={nowMs} />
     </aside>
